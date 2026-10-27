@@ -94,7 +94,6 @@ class JNICache {
         jmethodID updateFrameRating;
         jmethodID isShowFPS;
         jfieldID performanceMode;
-        jfieldID backPressure;
         jfieldID presentRR;
         jfieldID precisePresentation;
         jfieldID textureFilter;
@@ -162,12 +161,11 @@ class JNICache {
             LOAD_METHOD_ID(gpuImageGetAHB, env, gpuImageClass, "getAHB", "()J");
             LOAD_FIELD_ID(gpuImageFormat, env, gpuImageClass, "format", "I");
             
-            LOAD_METHOD_ID(updateFrameRating, env, xserverDisplayActivityClass, "updateFrameRating", "(Lcom/winlator/cmod/xserver/Window;)V");
+            LOAD_METHOD_ID(updateFrameRating, env, xserverDisplayActivityClass, "updateFrameRating", "(I)V");
             LOAD_METHOD_ID(isShowFPS, env, xserverDisplayActivityClass, "isShowFPS", "()Z");
             LOAD_METHOD_ID(getRefreshRate, env, xserverDisplayActivityClass, "getRefreshRate", "()F");
             LOAD_FIELD_ID(performanceMode, env, xserverDisplayActivityClass, "performanceMode", "Z");
             LOAD_FIELD_ID(presentRR, env, xserverDisplayActivityClass, "presentRR", "Z");
-            LOAD_FIELD_ID(backPressure, env, xserverDisplayActivityClass, "backPressure", "Z");
             LOAD_FIELD_ID(precisePresentation, env, xserverDisplayActivityClass, "precisePresentation", "Z");
             LOAD_FIELD_ID(textureFilter, env, xserverDisplayActivityClass, "textureFilter", "I");
             

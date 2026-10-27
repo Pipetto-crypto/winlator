@@ -294,7 +294,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         envVars.put("DISPLAY", ":0");
         envVars.put("WINE_DISABLE_FULLSCREEN_HACK", "1");
         envVars.put("GST_PLUGIN_FEATURE_RANK", "ximagesink:3000");
-        envVars.put("ALSA_CONFIG_PATH", rootDir.getPath() + "/usr/share/alsa/alsa.conf" + ":" + rootDir.getPath() + "/usr/etc/alsa/conf.d/android_aserver.conf");
+        envVars.put("ALSA_CONFIG_PATH", rootDir.getPath() + "/usr/share/alsa/alsa.conf" + ":" + rootDir.getPath() + "/usr/etc/alsa/conf.d/android_alsa.conf");
         envVars.put("ALSA_PLUGIN_DIR", rootDir.getPath() + "/usr/lib/alsa-lib");
         envVars.put("OPENSSL_CONF", rootDir.getPath() + "/usr/etc/tls/openssl.cnf");
         envVars.put("SSL_CERT_FILE", rootDir.getPath() + "/usr/etc/tls/cert.pem");
@@ -361,6 +361,14 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         else {
             envVars.put("WRAPPER_SURFACE_FORMAT", "bgra8");
             envVars.put("DISPLAYX_SURFACE_FORMAT", "bgra8");
+        }
+        
+        String presentMode = displayConfig.get("presentMode");
+        if (presentMode.equals("mailbox")) {
+            envVars.put("DISPLAYX_PRESENT_MODE", "mailbox");
+        }
+        else {
+            envVars.put("DISPLAYX_PRESENT_MODE", "fifo");
         }
         
         // Merge any additional environment variables from external sources
