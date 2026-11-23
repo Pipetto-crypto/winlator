@@ -78,8 +78,8 @@ public class WindowManager extends XResourceManager {
         Window window = getWindow(id);
         if (window != null && rootWindow.id != id) {
             unmapWindow(window);
-            removeAllSubwindowsAndWindow(window);
             triggerOnDestroyWindow(window);
+            removeAllSubwindowsAndWindow(window);
         }
     }
 
