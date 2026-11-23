@@ -97,6 +97,8 @@ class DisplayX {
             private:
                 std::unordered_map<Window *, std::deque<std::unique_ptr<PresentRequest>>> mUpdatableWindows;
                 std::vector<Window *> mUpdatedWindows;
+                
+                AVsyncId vsyncId = -1;
 
             public:
                 void push(std::unique_ptr<PresentRequest> request, bool singleElement) {
@@ -184,6 +186,18 @@ class DisplayX {
 
                 bool empty() const {
                     return mUpdatedWindows.empty();
+                }
+                
+                bool hasVsyncId() {
+                    return vsyncId != -1;
+                }
+                
+                AVsyncId getVsyncId() {
+                    return vsyncId;
+                }
+                
+                void setVsyncId(AVsyncId id) {
+                    vsyncId = id;
                 }
         };
         

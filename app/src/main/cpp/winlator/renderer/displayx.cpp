@@ -152,10 +152,12 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
     
     size_t index = pfnAChoreographerGetPreferredTimelineIndex(callbackData);
     AVsyncId id = pfnAChoreographerGetFrameTimelineVsyncId(callbackData, index);
-    pfnASurfaceTransactionSetFrameTimeline(self->windowTransaction, id);
     
     {
         auto lock = self->windowLock.lock();
+        
+        self->presentRequests.setVsyncId(id);
+        
         if (!self->presentRequests.empty() && self->presentRR) {
             self->requestUpdate = true;
             self->windowLock.notify();
@@ -336,6 +338,8 @@ void DisplayX::networkThreadLoop() {
                             if (!window) 
                                 continue;
                             
+                            auto lock = windowLock.lock();
+                            
                             if (presentMode == VK_PRESENT_MODE_FIFO_KHR) {  
                                 pfnASurfaceTransactionSetEnableBackPressure(windowTransaction, window->control, true);
                                 presentRR = false;
@@ -344,6 +348,9 @@ void DisplayX::networkThreadLoop() {
                                 pfnASurfaceTransactionSetEnableBackPressure(windowTransaction, window->control, false);
                                 presentRR.store(defaultRR.load());
                             }
+                            
+                            pfnASurfaceTransactionApply(windowTransaction);
+                            lock.unlock();
                             
                             printf("Creating client swapchain: id %d, images %d, presentMode %d, format %d, colorSpace %d", id, imageCount, presentMode, format, colorSpace);
                             
@@ -495,8 +502,11 @@ void DisplayX::networkThreadLoop() {
                             
                             printf("Setting HDR metadata for swapchain: id %d", id);
                                      
+                            auto lock = windowLock.lock();
+                              
                             pfnASurfaceTransactionSetHdrMetadataSmpte2086(windowTransaction, swapchain->window->control, &smpteMetadata);
                             pfnASurfaceTransactionSetHdrMetadataCta8613(windowTransaction, swapchain->window->control, &ctaMetadata);
+                            pfnASurfaceTransactionApply(windowTransaction);
                             
                             break;
                         }
@@ -583,14 +593,20 @@ void DisplayX::windowThreadLoop() {
                 requests = presentRequests.buildWindowTree();
                 requestUpdate = false;
             }
+            
+            if (presentRequests.hasVsyncId())
+                pfnASurfaceTransactionSetFrameTimeline(windowTransaction, presentRequests.getVsyncId());
         }
         
         lock.unlock();
         
-        if (func)
+        if (func) {
             func();
+            continue;
+        }
         
         auto completeContext = std::make_unique<OnCompleteContext>();
+        bool hasRequests = requests.size();
         
         while (!requests.empty()) {
             auto presentRequest = std::move(requests.front());
@@ -648,8 +664,9 @@ void DisplayX::windowThreadLoop() {
         
         if (!completeContext->isEmpty())
             pfnASurfaceTransactionSetOnComplete(windowTransaction, completeContext.release(), DisplayX::onCompleteCallback);
-            
-        pfnASurfaceTransactionApply(windowTransaction);
+       
+        if (hasRequests)
+            pfnASurfaceTransactionApply(windowTransaction);    
     }
 }
 
@@ -717,8 +734,10 @@ void DisplayX::cursorThreadLoop() {
         
         lock.unlock();
         
-        if (func)
+        if (func) {
             func();
+            continue;
+        }
         
         if (updateCursor) {
             jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
@@ -748,9 +767,9 @@ void DisplayX::cursorThreadLoop() {
             else {
                 pfnASurfaceTransactionSetVisibility(cursorTransaction, cursorManager->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
             }
+            
+            pfnASurfaceTransactionApply(cursorTransaction);
         }
-        
-        pfnASurfaceTransactionApply(cursorTransaction);
     }
 }
 
@@ -996,6 +1015,7 @@ void DisplayX::mapWindow(Window *window) {
         return;
     
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::unmapWindow(Window *window) {
@@ -1003,6 +1023,7 @@ void DisplayX::unmapWindow(Window *window) {
         return;
     
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::changeGeometry(Window *window, bool resized) {
@@ -1025,14 +1046,18 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
         };
         pfnASurfaceTransactionSetGeometry(windowTransaction, window->control, src, dst, 0);
     }
+    
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::changeZOrder(Window *window) {
     pfnASurfaceTransactionSetZOrder(windowTransaction, window->control, window->z_order);
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::updateCursor(Cursor *cursor) {
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, cursor && (cursor->visible && cursorVisible) ? cursor->image->ahb : nullptr, -1);
+    pfnASurfaceTransactionApply(cursorTransaction);
 }
 
 void DisplayX::createRootCursorControl() {
@@ -1056,6 +1081,7 @@ void DisplayX::showCursor() {
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, rootCursor->image->ahb, -1);
     pfnASurfaceTransactionSetVisibility(cursorTransaction, cursorManager->control, cursorVisible ? ASURFACE_TRANSACTION_VISIBILITY_SHOW : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
     pfnASurfaceTransactionSetZOrder(cursorTransaction, cursorManager->control, INT32_MAX);
+    pfnASurfaceTransactionApply(cursorTransaction);
 }
 
 void DisplayX::reparentWindow(Window *window, Window *parent) {
@@ -1076,6 +1102,8 @@ void DisplayX::reparentWindow(Window *window, Window *parent) {
         };
         pfnASurfaceTransactionSetGeometry(windowTransaction, window->control, src, dst, 0);
     }
+    
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 bool DisplayX::isPerformanceHintAPIAvailable() {
@@ -1154,6 +1182,7 @@ void DisplayX::resizeRootWindow() {
     pfnASurfaceTransactionSetGeometry(windowTransaction, rootWindow->control, src, dst, 0);
     pfnASurfaceTransactionSetBuffer(windowTransaction, rootWindow->control, rootWindow->drawable->ahb, -1);
     pfnASurfaceTransactionSetZOrder(windowTransaction, rootWindow->control, rootWindow->z_order);
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::restoreControlState() {
@@ -1172,10 +1201,8 @@ void DisplayX::restoreControlState() {
     }
     
     if (cursorManager->control && rootWindow->control) {
-        auto lock = cursorLock.lock();
-        pfnASurfaceTransactionReparent(cursorTransaction, cursorManager->control, rootWindow->control);
+        pfnASurfaceTransactionReparent(windowTransaction, cursorManager->control, rootWindow->control);
         cursorUpdate = true;
-        cursorLock.notify();
     }
     
     for (auto it = clientSwapchains.begin(); it != clientSwapchains.end(); it++) {
@@ -1187,6 +1214,8 @@ void DisplayX::restoreControlState() {
         memcpy(buf + 4, &it->second->id, 1);
         send(it->second->fd, buf, 5, 0);
     }
+    
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::toggleFullscreen() {
@@ -1225,8 +1254,7 @@ void DisplayX::toggleFullscreen() {
     }
     
     pfnASurfaceTransactionSetGeometry(windowTransaction, rootWindow->control, src, dst, 0);
-    
-    windowLock.notify();
+    pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::setPerformanceMode(bool perfMode) {
