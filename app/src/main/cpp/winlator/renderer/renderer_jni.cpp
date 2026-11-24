@@ -483,9 +483,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
     
     window->hasContent = true;
     
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.requestWindowUpdate(window);
-    }    
     else
         renderer.requestRenderer();
 }
@@ -660,17 +659,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowI
     
     window->externalContent = directContent;
     
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.requestWindowUpdate(window);
-    }    
-    else {
-        if (window->hasSiblings() && !window->isOnTop()) {
-            windowManager.changeZOrder(1, window, nullptr);
-            renderer.queueEvent([]{ renderer.updateScene(); });
-        }     
-            
+    else
         renderer.requestRenderer();
-    }    
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -736,5 +728,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(jint srcDrawab
                 renderer.queueEvent([]{ renderer.updateScene(); });
             }    
         }
+    }
+    
+    if (srcWindow->hasSiblings() && !srcWindow->isOnTop() && !xserver.isDisplayX()) {
+        windowManager.changeZOrder(1, srcWindow, nullptr);
+        renderer.queueEvent([]{ renderer.updateScene(); });
     }
 }
