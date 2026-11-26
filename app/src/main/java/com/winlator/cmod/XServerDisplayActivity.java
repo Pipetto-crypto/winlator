@@ -3,6 +3,7 @@ package com.winlator.cmod;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
+import com.winlator.cmod.contentdialog.AudioConfigDialog;
 import com.winlator.cmod.contentdialog.DisplayXConfigDialog;
 import com.winlator.cmod.contentdialog.EGLConfigDialog;
 import static com.winlator.cmod.core.AppUtils.showToast;
@@ -154,6 +155,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private String dxwrapper = Container.DEFAULT_DXWRAPPER;
     private KeyValueSet dxwrapperConfig;
     private KeyValueSet displayConfig;
+    private KeyValueSet audioConfig;
     private String startupSelection;
     private WineInfo wineInfo;
     private Intent notificationService;
@@ -187,7 +189,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     // Inside the XServerDisplayActivity class
     private SensorManager sensorManager;
     private Sensor gyroSensor;
-    private ExternalController controller;
 
     // Playtime stats tracking
     private long startTime;
@@ -209,7 +210,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     
     public boolean performanceMode;
     public boolean presentRR;
-    public boolean precisePresentation;
+
     public int textureFilter;
      
     @Override
@@ -298,24 +299,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // Initialize the WinHandler after context is set up
         winHandler = new WinHandler(this);
-        winHandler.initializeController();
-        controller = winHandler.getCurrentController();
 
         if (isOpenWithAndroidBrowser || isShareAndroidClipboard)
             wineRequestHandler = new WineRequestHandler(this);
 
-        if (controller != null) {
-            int triggerType = preferences.getInt("trigger_type", ExternalController.TRIGGER_IS_AXIS); // Default to TRIGGER_IS_AXIS
-            controller.setTriggerType((byte) triggerType); // Cast to byte if needed
-        }
-
-
-
         // Check if xinputDisabled extra is passed
         boolean xinputDisabledFromShortcut = false;
-
-
-
 
         // Initialize SensorManager
         sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
@@ -387,6 +376,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         });
 
         imageFs = ImageFs.find(this);
+
+        File devInputDir = new File(imageFs.getRootDir(), "dev/input");
+        if (devInputDir.exists() || devInputDir.mkdirs()) {
+            for (int i = 0; i < 4; i++) {
+                File eventFile = new File(devInputDir, "event" + i);
+                if (eventFile.exists())
+                    eventFile.delete();
+            }
+        }
+
+        winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
 
         String screenSize = Container.DEFAULT_SCREEN_SIZE;
         containerManager = new ContainerManager(this);
@@ -483,6 +483,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         graphicsDriver = container.getGraphicsDriver();
         String graphicsDriverConfig = container.getGraphicsDriverConfig();
         audioDriver = container.getAudioDriver();
+        String audioConfig = container.getAudioConfig();
         emulator = container.getEmulator();
         midiSoundFont = container.getMIDISoundFont();
         dxwrapper = container.getDXWrapper();
@@ -505,6 +506,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             graphicsDriver = shortcut.getExtra("graphicsDriver", container.getGraphicsDriver());
             graphicsDriverConfig = shortcut.getExtra("graphicsDriverConfig", container.getGraphicsDriverConfig());
             audioDriver = shortcut.getExtra("audioDriver", container.getAudioDriver());
+            audioConfig = shortcut.getExtra("audioConfig", container.getAudioConfig());
             emulator = shortcut.getExtra("emulator", container.getEmulator());
             dxwrapper = shortcut.getExtra("dxwrapper", container.getDXWrapper());
             dxwrapperConfig = shortcut.getExtra("dxwrapperConfig", container.getDXWrapperConfig());
@@ -529,7 +531,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             this.displayConfig = DisplayXConfigDialog.parseConfig(displayConfig);
             this.performanceMode = this.displayConfig.get("performanceMode").equals("1") ? true : false;
             this.presentRR = this.displayConfig.get("presentRR").equals("1") ? true : false;
-            this.precisePresentation = this.displayConfig.get("precisePresentation").equals("1") ? true : false;
         }
         else {
             this.displayConfig = EGLConfigDialog.parseConfig(displayConfig);
@@ -537,6 +538,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         this.graphicsDriverConfig = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(graphicsDriverConfig);
+        this.audioConfig = AudioConfigDialog.parseConfig(audioConfig);
         this.dxwrapperConfig = DXVKConfigDialog.parseConfig(dxwrapperConfig);
 
         if (!wineInfo.isWin64()) {
@@ -790,19 +792,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // Re-register the sensor listener when the activity is resumed
             sensorManager.registerListener(gyroListener, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
         }
-        
-        if (!isInPictureInPictureMode())
-            xServerView.onResume();
 
-        if (environment != null) {
-            environment.onResume();
+        if (!isInPictureInPictureMode()) {
+            if (isSuspendEnabled)
+                new Thread(ProcessHelper::resumeAllWineProcesses, "WineProcessResumer").start();
+
+            if (environment != null)
+                environment.onResume();
+
+            xServerView.onResume();
         }
         
         startTime = System.currentTimeMillis();
         handler.postDelayed(savePlaytimeRunnable, SAVE_INTERVAL_MS);
-
-        if (!isInPictureInPictureMode() && isSuspendEnabled)
-            new Thread(ProcessHelper::resumeAllWineProcesses, "WineProcessResumer").start();
     }
 
     @Override
@@ -818,12 +820,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // Check if we are entering Picture-in-Picture mode
         if (!isInPictureInPictureMode()) {
+            xServerView.onPause();
+
             // Only pause environment and xServerView if not in PiP mode
             if (environment != null) {
                 environment.onPause();
             }
-
-            xServerView.onPause();
 
             if (isSuspendEnabled) {
                 // Priority: save data first, then suspend
@@ -931,6 +933,29 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
     }
 
+    private void showVibrationDialog() {
+        if (winHandler == null)
+            return;
+
+        Context context = this;
+        int maxControllers = winHandler.getMaxControllers();
+        boolean[] checkedItems = new boolean[maxControllers];
+        String[] items = new String[maxControllers];
+
+        for (int i = 0; i < maxControllers; i++) {
+            items[i] = getString(R.string.vibration_slot, i + 1);
+            checkedItems[i] = winHandler.isVibrationEnabledForSlot(i);
+        }
+
+        new androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle(R.string.vibration)
+                .setMultiChoiceItems(items, checkedItems, (dialog, which, isChecked) -> {
+                    winHandler.setVibrationEnabledForSlot(which, isChecked);
+                })
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
     @SuppressLint("SourceLockedOrientationActivity")
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
@@ -945,6 +970,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showInputControlsDialog();
                 drawerLayout.closeDrawers();
                 break;
+            case R.id.main_menu_vibration:
+                showVibrationDialog();
+                drawerLayout.closeDrawers();
+                break;
             case R.id.main_menu_relative_mouse_movement:
                 isRelativeMouseMovement = !isRelativeMouseMovement;
                 drawerLayout.closeDrawers();
@@ -957,8 +986,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
             case R.id.main_menu_pause:
                 if (isPaused) {
-                    xServerView.onResume();
                     ProcessHelper.resumeAllWineProcesses();
+                    xServerView.onResume();
                     item.setIcon(R.drawable.icon_pause);
                 }
                 else {
@@ -1022,14 +1051,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             touchpadView.releasePointerCapture();
     }
 
-    private void extractInputDLLs() {
-        String inputAsset = "input_dlls.tzst";
-        File wineFolder = new File(imageFs.getWinePath() + "/lib/wine/");
-        boolean success = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, inputAsset, wineFolder);
-        if (!success)
-            Log.d("XServerDisplayActivity", "Failed to extract input dlls");
-    }
-
     private void setupWineSystemFiles() {
         String imgVersion = String.valueOf(imageFs.getVersion());
         boolean containerDataChanged = false;
@@ -1072,6 +1093,24 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         WineStartMenuCreator.create(this, container);
         WineUtils.createDosdevicesSymlinks(container);
 
+        int inputType = container.getInputType();
+        if (shortcut != null) {
+            String shortcutInputType = shortcut.getExtra("inputType");
+            if (!shortcutInputType.isEmpty()) {
+                inputType = Byte.parseByte(shortcutInputType);
+            }
+        }
+        boolean dinputEnabled = (inputType & WinHandler.FLAG_INPUT_TYPE_DINPUT) == WinHandler.FLAG_INPUT_TYPE_DINPUT;
+
+        boolean exclusiveXInput = container.isExclusiveXInput();
+        if (shortcut != null) {
+            String extra = shortcut.getExtra("exclusiveXInput");
+            if (!extra.isEmpty())
+                exclusiveXInput = extra.equals("1");
+        }
+
+        WineUtils.setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput);
+
         if (shortcut != null)
             startupSelection = shortcut.getExtra("startupSelection", String.valueOf(container.getStartupSelection()));
         else
@@ -1082,8 +1121,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             container.putExtra("startupSelection", startupSelection);
             containerDataChanged = true;
         }
-        
-        extractInputDLLs();
 
         if (containerDataChanged) container.saveData();
     }
@@ -1174,6 +1211,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 )
         );
 
+        AudioConfigDialog.setEnvVars(this, audioConfig, envVars);
+
         // Audio driver logic
         if (audioDriver.equals("alsa")) {
             environment.addComponent(new ALSAComponent(this, imageFs));
@@ -1181,7 +1220,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             envVars.put("PULSE_SERVER", rootPath + UnixSocketConfig.PULSE_SERVER_PATH);
             environment.addComponent(
                     new PulseAudioComponent(
-                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.PULSE_SERVER_PATH)
+                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.PULSE_SERVER_PATH),
+                            this,
+                            envVars
                     )
             );
         }
@@ -1516,17 +1557,26 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private void showInputControls(ControlsProfile profile) {
+        if (timeoutHandler != null && hideControlsRunnable != null) {
+            timeoutHandler.removeCallbacks(hideControlsRunnable);
+        }
+
+        inputControlsView.setProfile(profile);
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.requestFocus();
-        inputControlsView.setProfile(profile);
 
         touchpadView.setSensitivity(profile.getCursorSpeed() * globalCursorSpeed);
         touchpadView.setPointerButtonRightEnabled(false);
 
         inputControlsView.invalidate();
+        winHandler.sendGamepadState();
     }
 
     private void hideInputControls() {
+        if (timeoutHandler != null && hideControlsRunnable != null) {
+            timeoutHandler.removeCallbacks(hideControlsRunnable);
+        }
+
         inputControlsView.setShowTouchscreenControls(true);
         inputControlsView.setVisibility(View.GONE);
         inputControlsView.setProfile(null);
@@ -1536,6 +1586,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setPointerButtonRightEnabled(true);
 
         inputControlsView.invalidate();
+        winHandler.sendGamepadState();
     }
 
     private void extractGraphicsDriverFiles() {
@@ -1987,7 +2038,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void applyGeneralPatches(Container container) {
         File rootDir = imageFs.getRootDir();
         TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "container_pattern_common.tzst", rootDir);
-        TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "pulseaudio.tzst", new File(getFilesDir(), "pulseaudio"));
         WineUtils.applySystemTweaks(this, wineInfo);
         container.putExtra("graphicsDriver", null);
         container.putExtra("desktopTheme", null);
