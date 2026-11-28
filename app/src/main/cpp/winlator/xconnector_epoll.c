@@ -172,13 +172,13 @@ static void XConnectorEpoll_killConnection(XConnectorEpoll* connector, Connected
         CLOSEFD(client->shutdownFd);
     }
     else removeFdFromEpoll(connector->epollFd, client->fd);
-
-    CLOSEFD(client->fd);
-
+    
     if (client->tag) {
         (*jmethods->env)->CallVoidMethod(jmethods->env, jmethods->obj, jmethods->handleConnectionShutdown, client->tag);
         client->tag = NULL;
     }
+    
+    CLOSEFD(client->fd);
 }
 
 static void* pollThread(void* param) {
