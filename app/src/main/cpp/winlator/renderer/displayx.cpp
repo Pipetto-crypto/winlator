@@ -466,7 +466,6 @@ void DisplayX::windowThreadLoop() {
         if (currState == State::CREATE_SURFACE) {
             printf("Received state CREATE_SURFACE");
             createRootWindowControl();
-            createRootCursorControl();
             hasSurface = true;
             xserver->windowLock.notify();
         }
@@ -811,7 +810,6 @@ void DisplayX::destroySurface() {
 
 void DisplayX::queueWindowEvent(std::function<void()> func) {
     auto lock = xserver->windowLock.lock();
-    
     windowQueue.push(func);
     xserver->windowLock.notify();
 }
@@ -889,6 +887,8 @@ void DisplayX::destroyWindowControl(std::shared_ptr<Window> window) {
         return;
     
     presentRequests.removeWindow(window.get());
+    
+    unmapWindow(window.get());
     xserver->funcTable->pfnASurfaceControlRelease(window->control);
     window->control = nullptr;
 }
@@ -905,12 +905,13 @@ void DisplayX::unmapWindow(Window *window) {
     if (!window || !window->control) 
         return;
     
+    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
     xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::changeGeometry(Window *window, bool resized) {
-    if (!window->control)
+    if (!window || !window->control)
         return;
     
     if (resized)
@@ -934,11 +935,17 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
 }
 
 void DisplayX::changeZOrder(Window *window) {
+    if (!window || !window->control)
+        return;
+        
     xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, window->control, window->z_order);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
 void DisplayX::updateCursor(Cursor *cursor) {
+    if (!cursor || !xserver->cursorManager->control)
+        return;
+        
     xserver->funcTable->pfnASurfaceTransactionSetBuffer(cursorTransaction, xserver->cursorManager->control, cursor && (cursor->visible && cursorVisible) ? cursor->image->ahb : nullptr, -1);
     xserver->funcTable->pfnASurfaceTransactionApply(cursorTransaction);
 }
@@ -960,7 +967,7 @@ void DisplayX::createRootCursorControl() {
 
 void DisplayX::showCursor() {
     auto rootCursor = xserver->cursorManager->getRootCursor();
-    if (!rootCursor) 
+    if (!rootCursor || !xserver->cursorManager->control)
         return;
     
     xserver->funcTable->pfnASurfaceTransactionSetBuffer(cursorTransaction, xserver->cursorManager->control, rootCursor->image->ahb, -1);
@@ -970,9 +977,12 @@ void DisplayX::showCursor() {
 }
 
 void DisplayX::reparentWindow(Window *window, Window *parent) {
-    if (!window->control) 
+    if (!window || !window->control)
         return;
-    
+        
+    if (!parent || !parent->control)
+        return;
+        
     xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, window->control, parent->control);
     
     if (xserver->funcTable->pfnASurfaceTransactionSetPosition) {
@@ -1006,16 +1016,19 @@ void DisplayX::createRootWindowControl() {
         return;
     
     rootWindow->control = xserver->funcTable->pfnASurfaceControlCreateFromWindow(this->native_window, "displayx");
+    
+    if (!xserver->cursorManager->control)
+        createRootCursorControl();
 }
 
 void DisplayX::destroyRootWindowControl() {
     auto rootWindow = xserver->windowManager->getRootWindow();
-    if (!rootWindow->control)
+    if (!rootWindow || !rootWindow->control)
         return;
 
     xserver->funcTable->pfnASurfaceControlRelease(rootWindow->control);
-    
     rootWindow->control = nullptr;
+    
     this->native_window = nullptr;
 }
 
@@ -1031,7 +1044,7 @@ void DisplayX::destroyRootCursorControl() {
 
 void DisplayX::resizeRootWindow() {
     auto rootWindow = xserver->windowManager->getRootWindow();
-    if (!rootWindow) 
+    if (!rootWindow || !rootWindow->control)
         return;
     
     viewTransformation.update(surfaceWidth, surfaceHeight, rootWindow->width, rootWindow->height);
@@ -1072,6 +1085,9 @@ void DisplayX::restoreControlState() {
     const auto& windowTree = xserver->windowManager->getWindowTree();
     auto rootWindow = xserver->windowManager->getRootWindow();
     
+    if (!rootWindow)
+        return;
+    
     for (const auto& entry : windowTree) {
         auto window = entry.second;
         if (window == rootWindow)
@@ -1105,7 +1121,7 @@ void DisplayX::toggleFullscreen() {
     auto lock = xserver->windowLock.lock();
     
     auto rootWindow = xserver->windowManager->getRootWindow();
-    if (!rootWindow) 
+    if (!rootWindow || !rootWindow->control)
         return;
     
     fullscreen = !fullscreen;
