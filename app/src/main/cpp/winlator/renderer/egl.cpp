@@ -1,66 +1,64 @@
 #include "egl.hpp"
 
+#include "xserver.hpp"
+
 #define LOG_TAG "EGLRenderer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
-void EGLRenderer::start() {
-    renderingThread = std::thread(&EGLRenderer::renderingThreadLoop, this);
-}
-
 void EGLRenderer::queueEvent(std::function<void()> func) {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     eventQueue.push(func);
-    renderLock.notify();
+    xserver->windowLock.notify();
 }
 
 void EGLRenderer::requestRenderer() {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     requestUpdate = true;
-    renderLock.notify();
+    xserver->windowLock.notify();
 }
 
 void EGLRenderer::createSurface(ANativeWindow *window) {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     this->window = window;
     state = State::CREATE_SURFACE;
-    renderLock.notify();
-    renderLock.wait(lock, [&]{ return state == State::NONE; });
+    xserver->windowLock.notify();
+    xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
 }
 
 void EGLRenderer::destroySurface() {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     this->window = nullptr;
     state = State::DESTROY_SURFACE;
-    renderLock.notify();
-    renderLock.wait(lock, [&]{ return state == State::NONE; });
+    xserver->windowLock.notify();
+    xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
 }
 
 void EGLRenderer::changeSurface(int width, int height) {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     this->surfaceWidth = width;
     this->surfaceHeight = height;
     state = State::CHANGE_SURFACE;
-    renderLock.notify();
-    renderLock.wait(lock, [&]{ return state == State::NONE; });
+    xserver->windowLock.notify();
+    xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
 }
 
 void EGLRenderer::stop() {
     stopped = true;
-    renderLock.notify();
+    xserver->windowLock.notify();
 }
 
 void EGLRenderer::pause() {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     state = State::PAUSE;
-    renderLock.notify();
-    renderLock.wait(lock, [&]{ return state == State::NONE; });
+    xserver->windowLock.notify();
+    xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
 }
 
 void EGLRenderer::resume() {
-    auto lock = renderLock.lock();
+    auto lock = xserver->windowLock.lock();
     state = State::RESUME;
-    renderLock.notify();
-    renderLock.wait(lock, [&]{ return state == State::NONE; });
+    xserver->windowLock.notify();
+    xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
 }
 
 void EGLRenderer::renderingThreadLoop() {
@@ -73,15 +71,13 @@ void EGLRenderer::renderingThreadLoop() {
     int w = 0;
     int h = 0;
     
-    this->env = cache->getEnv();
-    
     while (true) {
         std::function<void()> func = nullptr;
         bool requestRender = false;
         bool sizeChanged = false;
         
-        auto lock = renderLock.lock();
-        renderLock.wait(lock, [&]{ 
+        auto lock = xserver->windowLock.lock();
+        xserver->windowLock.wait(lock, [&]{ 
             if (paused) {
                 return stopped || state != State::NONE || !eventQueue.empty();
             } else {
@@ -108,13 +104,13 @@ void EGLRenderer::renderingThreadLoop() {
         if (currState == State::PAUSE) {
             printf("Received state PAUSE");
             paused = true;
-            renderLock.notify();
+            xserver->windowLock.notify();
         }
             
         if (currState == State::RESUME) {
             printf("Received state RESUME");
             paused = false;
-            renderLock.notify();
+            xserver->windowLock.notify();
         }
         
         if (badSurface || badContext) {
@@ -137,17 +133,18 @@ void EGLRenderer::renderingThreadLoop() {
         if (currState == State::CREATE_SURFACE) {
             printf("Received state CREATE_SURFACE");
             hasSurface = true;
-            renderLock.notify();
+            xserver->windowLock.notify();
         }
             
         if (currState == State::CHANGE_SURFACE) {
             printf("Received state CHANGE_SURFACE");
-            viewTransformation.update(surfaceWidth, surfaceHeight, windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);    
+            auto &rootWindow = xserver->windowManager->getRootWindowRef();
+            viewTransformation.update(surfaceWidth, surfaceHeight, rootWindow->width, rootWindow->height);    
             viewportNeedsUpdate = true;
             surfaceChanged = true;
             sizeChanged = true;
             requestUpdate = true;
-            renderLock.notify();
+            xserver->windowLock.notify();
         }
             
         if (currState == State::DESTROY_SURFACE) {
@@ -155,7 +152,7 @@ void EGLRenderer::renderingThreadLoop() {
             hasSurface = false;
             surfaceChanged = false;
             badSurface = true;
-            renderLock.notify();
+            xserver->windowLock.notify();
         }
             
         if (requestUpdate && hasSurface && surfaceChanged && !badSurface && !badContext && !paused) {
@@ -207,6 +204,8 @@ void EGLRenderer::renderingThreadLoop() {
 }
 
 EGLBoolean EGLRenderer::drawFrame() {
+    auto& rootWindow = xserver->windowManager->getRootWindowRef();
+    
     if (toggleFullscreen) {
         fullscreen = !fullscreen;
         toggleFullscreen = false;
@@ -232,13 +231,13 @@ EGLBoolean EGLRenderer::drawFrame() {
         float magnifierZoom = !screenOffsetYRelativeToCursor ? this->magnifierZoom : 1.0f;
 
         if (magnifierZoom != 1.0f) {
-            pointerX = std::clamp(cursorManager->pointer.posX * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
+            pointerX = std::clamp(xserver->cursorManager->getPointerX() * magnifierZoom - rootWindow->width * 0.5f, 0.0f, rootWindow->width * std::abs(1.0f - magnifierZoom));
         }
 
         if (screenOffsetYRelativeToCursor || magnifierZoom != 1.0f) {
             float scaleY = magnifierZoom != 1.0f ? std::abs(1.0f - magnifierZoom) : 0.5f;
-            float offsetY = windowManager->getRootWindow()->height * (screenOffsetYRelativeToCursor ? 0.25f : 0.5f);
-            pointerY = std::clamp(cursorManager->pointer.posY * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
+            float offsetY = rootWindow->height * (screenOffsetYRelativeToCursor ? 0.25f : 0.5f);
+            pointerY = std::clamp(xserver->cursorManager->getPointerY() * magnifierZoom - offsetY, 0.0f, rootWindow->height * scaleY);
         }
         
         XForm::makeTransform(tmpXForm2, -pointerX, -pointerY, magnifierZoom, magnifierZoom, 0.0f);
@@ -246,8 +245,8 @@ EGLBoolean EGLRenderer::drawFrame() {
         if (!fullscreen) {
             int pointerY = 0;
             if (screenOffsetYRelativeToCursor) {
-                uint16_t halfScreenHeight = (uint16_t)(windowManager->getRootWindow()->height / 2);
-                pointerY = std::clamp<int>(cursorManager->pointer.posY - halfScreenHeight / 2, 0, halfScreenHeight);
+                uint16_t halfScreenHeight = (uint16_t)(rootWindow->height / 2);
+                pointerY = std::clamp<int>(xserver->cursorManager->getPointerY() - halfScreenHeight / 2, 0, halfScreenHeight);
             }
             
             XForm::makeTransform(tmpXForm2, viewTransformation.sceneOffsetX, viewTransformation.sceneOffsetY - pointerY, viewTransformation.sceneScaleX, viewTransformation.sceneScaleY, 0.0f);
@@ -260,7 +259,7 @@ EGLBoolean EGLRenderer::drawFrame() {
     }
     
     drawableShader->use();
-    glUniform2f(drawableShader->getUniformLoc("viewSize"), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
+    glUniform2f(drawableShader->getUniformLoc("viewSize"), rootWindow->width, rootWindow->height);
         
     renderWindows();
     if (cursorVisible) 
@@ -280,7 +279,7 @@ void EGLRenderer::renderWindows() {
         if (renderableWindow == nullptr)
             continue;
         
-        auto window = renderableWindow->window;
+        auto &window = renderableWindow->window;
         if (!window) 
             continue;
             
@@ -298,25 +297,30 @@ void EGLRenderer::renderWindows() {
 }
 
 void EGLRenderer::renderCursor() {
-    jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
-    jint id = env->GetIntField(pointWindowObj, cache->windowID);
-    auto pointWindow = windowManager->getWindow(id);
-    auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
+    JNIEnv *env = xserver->getEnv();
+    auto& rootWindow = xserver->windowManager->getRootWindowRef();
+    auto rootCursor = xserver->cursorManager->getRootCursor();
     
-    int x = std::clamp(cursorManager->pointer.posX, 0, windowManager->getRootWindow()->width - 1);
-    int y = std::clamp(cursorManager->pointer.posY, 0, windowManager->getRootWindow()->height - 1);
+    jobject pointWindowObj = env->CallObjectMethod(xserver->inputDeviceManagerObj, xserver->jniTable->getPointWindow);
+    jint id = env->GetIntField(pointWindowObj, xserver->jniTable->windowID);
+    
+    auto pointWindow = xserver->windowManager->getWindowPtr(id);
+    auto cursor = (pointWindow != nullptr) ? pointWindow->cursor.get() : nullptr;
+    
+    int x = std::clamp(xserver->cursorManager->getPointerX(), 0, rootWindow->width - 1);
+    int y = std::clamp(xserver->cursorManager->getPointerY(), 0, rootWindow->height - 1);
 
     if (cursor != nullptr) {
         if (cursor->visible)
             renderDrawable(cursor->image.get(), x - cursor->hotspotX, y - cursor->hotspotY, false);
     }    
     else {
-        renderDrawable(cursorManager->getRootCursor()->image.get(), x, y, false);
+        renderDrawable(rootCursor->image.get(), x, y, false);
     }        
 }
 
 void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow) {
-    if (drawable == nullptr)
+    if (!drawable)
         return;
     
     if (drawable->glTexture == nullptr) {
@@ -348,14 +352,16 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
 
 void EGLRenderer::updateScene() {
     renderableWindows.clear();
-    collectRenderableWindows(windowManager->getRootWindow(), windowManager->getRootWindow()->x, windowManager->getRootWindow()->y);
+    
+    auto &rootWindow = xserver->windowManager->getRootWindowRef();
+    collectRenderableWindows(rootWindow, rootWindow->x, rootWindow->y);
 }
 
-void EGLRenderer::collectRenderableWindows(Window *window, int x, int y) {
+void EGLRenderer::collectRenderableWindows(const std::shared_ptr<Window>& window, int x, int y) {
     if (!window->mapped || !window->inputOutput) 
         return;
     
-    if (window != windowManager->getRootWindow()) {
+    if (window != xserver->windowManager->getRootWindowRef()) {
         bool viewable = window->enabled;
         bool renderable = window->width > 1 && window->height > 1;
 
@@ -373,9 +379,9 @@ void EGLRenderer::collectRenderableWindows(Window *window, int x, int y) {
     }
 }
 
-void EGLRenderer::updateWindowPosition(Window* window) {
-    for (auto& renderableWindow : renderableWindows) {
-        if (renderableWindow->window == window) {
+void EGLRenderer::updateWindowPosition(Window *window) {
+    for (const auto& renderableWindow : renderableWindows) {
+        if (renderableWindow->window.get() == window) {
             renderableWindow->rootX = window->getRootX();
             renderableWindow->rootY = window->getRootY();
             break;
@@ -577,7 +583,15 @@ void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* h
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void EGLRenderer::destroyTexture(GLTexture* texture) {
+void EGLRenderer::destroyTexture(std::unique_ptr<GLTexture> texture) {
+    if (!texture) 
+        return;
+    
+    glDeleteTextures(1, (GLuint *)&texture->id);
+    eglDestroyImageKHR(display, texture->eglImage);
+}
+
+void EGLRenderer::destroyTexture(GLTexture *texture) {
     if (!texture) 
         return;
     

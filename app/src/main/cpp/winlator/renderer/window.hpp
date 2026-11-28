@@ -1,14 +1,18 @@
 #pragma once
 
+#include <jni.h> 
+
+#include <android/surface_control.h>
+
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "drawable.hpp"
-#include "renderer_jni.hpp"
-#include "cursor.hpp"
 
-struct Window {
+struct Cursor;
+
+struct Window : std::enable_shared_from_this<Window> {
     int id;
     int width;
     int height;
@@ -20,15 +24,19 @@ struct Window {
     bool inputOutput;
     bool compositeRedirected;
     bool hasContent;
-    std::unique_ptr<struct Drawable> drawable;
-    Window *parent;
-    Cursor *cursor;
     bool enabled;
-    std::vector<Window *> children;
+    
+    std::shared_ptr<Window> parent;
+    std::vector<std::shared_ptr<Window>> children;
+    
+    std::unique_ptr<Drawable> drawable;
+    std::shared_ptr<Window> surface;
+    std::shared_ptr<Cursor> cursor;
+    
+    
     std::unordered_map<int, std::unique_ptr<struct Drawable>> directContents;
     Drawable *externalContent;
     ASurfaceControl *control;
-    Window *surface;
         
     bool hasExternalContents() {
         return externalContent != nullptr;
@@ -73,7 +81,7 @@ struct Window {
             if (window == w)
                 return true;
             
-            window = window->parent;    
+            window = window->parent.get();    
         }
         
         return false;
@@ -90,10 +98,10 @@ struct Window {
             if (window->isSibling(w))
                 return window;
                 
-            window = window->parent;     
+            window = window->parent.get();
         }
         
-        return window;
+        return nullptr;
     }
     
     bool hasSiblings() {
@@ -101,37 +109,41 @@ struct Window {
     }
     
     bool isOnTop() {
-        return this->parent->children.back() == this;
+        return this->parent->children.back().get() == this;
     }
 };
 
-struct WindowLock {
-    std::mutex mutex;
-   
-   std::unique_lock<std::mutex> lock() {
-       return std::unique_lock<std::mutex>(mutex);
-   }
-};
+class XServer;
 
 class WindowManager {
     private:
-        std::unordered_map<int, std::unique_ptr<struct Window>> windows;
-        Window *rootWindow = nullptr;
+        std::unordered_map<int, std::shared_ptr<Window>> windows;
+        std::shared_ptr<Window> rootWindow;
         std::string unviewableWMClass;
+        XServer *xserver;
+        
+        void destroyWindowInternal(const std::shared_ptr<Window>&);
     
     public:
-        WindowLock windowLock;
+        void createWindow(JNIEnv *, jobject, int);
+        void mapWindow(Window *);
+        void unmapWindow(Window *);
+        void changeGeometry(JNIEnv *, Window *, int, int, int, int, bool, jobject);
+        void changeZOrder(int, const std::shared_ptr<Window>&, Window *);
+        void reparentWindow(const std::shared_ptr<Window>&, const std::shared_ptr<Window>&, int, int);
+        void destroyWindow(std::shared_ptr<Window>);
         
-        WindowManager() {}
-        void changeZOrder(int stackMode, Window *window, Window *sibling);
-        void disableAllDescendants(Window *window);
-        Window *getWindow(int id);
-        void addWindow(int id, std::unique_ptr<struct Window> window);
-        void deleteWindow(Window *window);
-        Window* getRootWindow();
-        void setRootWindow(Window *window); 
-        void reparentWindow(Window *window, Window *parent);
         void setUnviewableWMClass(std::string className);
         std::string getUnviewableWMClass();
-        std::unordered_map<int, std::unique_ptr<struct Window>>& getWindowTree();
+        
+        std::unordered_map<int, std::shared_ptr<Window>>& getWindowTree();
+        
+        std::shared_ptr<Window> getRootWindow();
+        std::shared_ptr<Window>& getRootWindowRef();
+        Window* getRootWindowPtr();
+        
+        std::shared_ptr<Window> getWindow(int);
+        Window* getWindowPtr(int);
+        
+        WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowObj);
 };

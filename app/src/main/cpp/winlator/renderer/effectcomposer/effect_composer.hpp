@@ -4,8 +4,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <android/log.h>
+#include <android/hardware_buffer.h>
+
 #include "drawable.hpp"
-#include "renderer_jni.hpp"
 #include "vulkan.hpp"
 
 class EffectComposer {
@@ -121,13 +123,14 @@ class EffectComposer {
         void swapColors(Drawable *drawable);
         
   public:      
-        VkResult createComposerTexture(Drawable *drawable);
-        void destroyComposerTexture(Drawable *drawable);
-        void init();
-        void apply(Drawable *drawable);
-        void setColorSwapEnabled(bool enabled);
+        VkResult createComposerTexture(Drawable *);
+        void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
+        void apply(Drawable *);
+        void setColorSwapEnabled(bool);
         bool isColorSwapEnabled();
         bool isEnabled();
-        bool isSuitableForColorSwap(Drawable *drawable);
+        bool isSuitableForColorSwap(Drawable *);
         bool isPending();
+        
+        EffectComposer();
 };

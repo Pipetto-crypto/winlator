@@ -12,18 +12,29 @@
 #include <cmath>
 #include <condition_variable>
 
+#define EGL_EGLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+
 #include "shader.hpp"
-#include "renderer_jni.hpp"
-#include "window.hpp"
 #include "view_transformation.hpp"
 #include "xform.hpp"
+#include "cursor.hpp"
+#include "window.hpp"
+#include "drawable.hpp"
+
+class XServer;
 
 class EGLRenderer {
     private:
         struct RenderableWindow {
             int rootX;
             int rootY;
-            Window *window;
+            std::shared_ptr<Window> window;
         };
         
         enum class State {
@@ -40,33 +51,15 @@ class EGLRenderer {
             Linear = 1
         };
         
-        struct RenderLock {
-           std::condition_variable cv;
-           std::mutex mutex;
-           
-           std::unique_lock<std::mutex> lock() {
-               return std::unique_lock<std::mutex>(mutex);
-           }
-           
-           template<typename Predicate>
-           void wait(std::unique_lock<std::mutex>& lock, Predicate pred) {
-               cv.wait(lock, pred);
-           }
-           
-           void notify() {
-               cv.notify_all();
-           }
-        };
+        XServer *xserver;
         
         EGLDisplay display;
-        JNIEnv *env;
         EGLConfig config;
         EGLSurface surface = EGL_NO_SURFACE;
         EGLContext context = EGL_NO_CONTEXT;
+        
         DrawableShader *drawableShader;
         ANativeWindow *window;
-        std::vector<std::unique_ptr<struct RenderableWindow>> renderableWindows;
-        std::thread renderingThread;
         ViewTransformation viewTransformation;
         int surfaceWidth;
         int surfaceHeight;
@@ -76,29 +69,34 @@ class EGLRenderer {
         float tmpXForm2[6] = {1, 0, 0, 1, 0, 0};
         TextureFilter textureFilter;
         
-        RenderLock renderLock;
+        std::vector<std::unique_ptr<RenderableWindow>> renderableWindows;
+        
         State state = State::NONE;
         std::queue<std::function<void()>> eventQueue;
-        
         std::atomic_bool stopped{false};
         std::atomic_bool requestUpdate{false};
+        std::thread renderingThread;
         
         void renderingThreadLoop();
-        void renderDrawable(Drawable *drawable, int x, int y, bool isWindow);
+        
+        void collectRenderableWindows(const std::shared_ptr<Window>&, int, int);
         EGLBoolean drawFrame();
         void renderWindows();
+        void renderCursor();
+        void renderDrawable(Drawable *, int, int, bool);
+        void renderDrawable(GLTexture *, int, float[], bool, bool);
+        void updateTextureDrawable(GLTexture *, int, int, void *);
+        std::unique_ptr<GLTexture> allocateTexture(int, int);
+        std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer *);
+        void reallocateTexture(GLTexture *, int, int);
+        void reallocateTextureDirect(GLTexture *, AHardwareBuffer *);
+        void destroyTexture(GLTexture *);
+        
+        void init();
+        void createEGLSurface(ANativeWindow *);
         void destroyEGLSurface();
         void destroyEGLContext();
-        void renderCursor();
-        void renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors);
-        void updateTextureDrawable(GLTexture *texture, int width, int height, void *data);
-        std::unique_ptr<GLTexture> allocateTexture(int width, int height);
-        std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer* hardwareBuffer);
-        void reallocateTexture(GLTexture *texture, int width, int height);
-        void reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer);
-        void init();
-        void createEGLSurface(ANativeWindow *window);
-        void collectRenderableWindows(Window *window, int x, int y);
+        
     
     public:
         bool screenOffsetYRelativeToCursor = false;
@@ -106,25 +104,22 @@ class EGLRenderer {
         bool magnifierEnabled = true;
         float magnifierZoom = 1.0f;
         bool cursorVisible = true;
-        WindowManager *windowManager;
-        CursorManager *cursorManager;
-        JNICache *cache;
-        JNIXServer *xServer;
-        
-        EGLRenderer() {}
-        EGLRenderer(WindowManager *manager, CursorManager *cm, JNICache *c) : windowManager(manager), cursorManager(cm), cache(c) {}
         
         void updateScene();
-        void start();
         void stop();
         void pause();
         void resume();
-        void updateWindowPosition(Window *window);
+        void updateWindowPosition(Window *);
         void queueEvent(std::function<void()> func);
         void requestRenderer();
-        void destroyTexture(GLTexture *texture);
+        void destroyTexture(std::unique_ptr<GLTexture>);
         void destroySurface();
-        void createSurface(ANativeWindow *window);
-        void changeSurface(int width, int height);
-        void setTextureFilter(int textureFilter);
+        void createSurface(ANativeWindow *);
+        void changeSurface(int, int);
+        void setTextureFilter(int);
+        
+        EGLRenderer(XServer *xserver) {
+            this->xserver = xserver;
+            renderingThread = std::thread(&EGLRenderer::renderingThreadLoop, this);
+        }
 };

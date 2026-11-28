@@ -1,4 +1,5 @@
 #include "effect_composer.hpp"
+
 #include "color_swap_spv.h"
 
 #define LOG_TAG "EffectComposer"
@@ -609,41 +610,38 @@ VkResult EffectComposer::createComposerTexture(Drawable *drawable) {
     return VK_SUCCESS;
 }
 
-void EffectComposer::destroyComposerTexture(Drawable *drawable) {
+void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture) {
     vkDeviceWaitIdle(device);
     
-    if (!drawable->composerTexture) 
+    if (!composerTexture) 
         return;
     
-    auto descriptorPool = poolsBuffer.getPoolForSet(drawable->composerTexture->vkDescriptorSet);
+    auto descriptorPool = poolsBuffer.getPoolForSet(composerTexture->vkDescriptorSet);
     if (descriptorPool) {
-        descriptorPool->removeBindedImage(drawable->composerTexture->srcImage);
-        descriptorPool->removeBindedImage(drawable->composerTexture->dstImage);
-        poolsBuffer.removeDescriptorBinding(drawable->composerTexture->vkDescriptorSet);
-        vkFreeDescriptorSets(device, descriptorPool->handle, 1, &drawable->composerTexture->vkDescriptorSet);
+        descriptorPool->removeBindedImage(composerTexture->srcImage);
+        descriptorPool->removeBindedImage(composerTexture->dstImage);
+        poolsBuffer.removeDescriptorBinding(composerTexture->vkDescriptorSet);
+        vkFreeDescriptorSets(device, descriptorPool->handle, 1, &composerTexture->vkDescriptorSet);
     }
     
-    if (drawable->composerTexture->srcSampler != VK_NULL_HANDLE)
-        vkDestroySampler(device, drawable->composerTexture->srcSampler, nullptr);
-    if (drawable->composerTexture->srcMemory != VK_NULL_HANDLE) 
-        vkFreeMemory(device, drawable->composerTexture->srcMemory, nullptr);
-    if (drawable->composerTexture->srcImageView != VK_NULL_HANDLE)
-        vkDestroyImageView(device, drawable->composerTexture->srcImageView, nullptr);
-    if (drawable->composerTexture->srcImage != VK_NULL_HANDLE)    
-        vkDestroyImage(device, drawable->composerTexture->srcImage, nullptr);
+    if (composerTexture->srcSampler != VK_NULL_HANDLE)
+        vkDestroySampler(device, composerTexture->srcSampler, nullptr);
+    if (composerTexture->srcMemory != VK_NULL_HANDLE) 
+        vkFreeMemory(device, composerTexture->srcMemory, nullptr);
+    if (composerTexture->srcImageView != VK_NULL_HANDLE)
+        vkDestroyImageView(device, composerTexture->srcImageView, nullptr);
+    if (composerTexture->srcImage != VK_NULL_HANDLE)    
+        vkDestroyImage(device, composerTexture->srcImage, nullptr);
     
-    if (drawable->composerTexture->dstMemory != VK_NULL_HANDLE) 
-        vkFreeMemory(device, drawable->composerTexture->dstMemory, nullptr);
-    if (drawable->composerTexture->dstImageView != VK_NULL_HANDLE)    
-        vkDestroyImageView(device, drawable->composerTexture->dstImageView, nullptr);
-    if (drawable->composerTexture->dstImage != VK_NULL_HANDLE)     
-        vkDestroyImage(device, drawable->composerTexture->dstImage, nullptr);
+    if (composerTexture->dstMemory != VK_NULL_HANDLE) 
+        vkFreeMemory(device, composerTexture->dstMemory, nullptr);
+    if (composerTexture->dstImageView != VK_NULL_HANDLE)    
+        vkDestroyImageView(device, composerTexture->dstImageView, nullptr);
+    if (composerTexture->dstImage != VK_NULL_HANDLE)     
+        vkDestroyImage(device, composerTexture->dstImage, nullptr);
     
-    if (drawable->composerTexture->dstBuffer)
-        AHardwareBuffer_release(drawable->composerTexture->dstBuffer);
-        
-    if (drawable->composerTexture)
-        drawable->composerTexture.reset();
+    if (composerTexture->dstBuffer)
+        AHardwareBuffer_release(composerTexture->dstBuffer);
 }    
 
 void EffectComposer::swapColors(Drawable *drawable) {
@@ -722,18 +720,18 @@ void EffectComposer::apply(Drawable *drawable) {
         VkResult result = createComposerTexture(drawable);
         if (result != VK_SUCCESS) {
             printf("Failed to create composer texture, result %d", result);
-            destroyComposerTexture(drawable);
+            destroyComposerTexture(std::move(drawable->composerTexture));
             isOperationPending = false;
             return;
         }
         drawable->composerTexture->sizeChanged = false;
     }
     else if (drawable->composerTexture->sizeChanged) {
-        destroyComposerTexture(drawable);
+        destroyComposerTexture(std::move(drawable->composerTexture));
         VkResult result = createComposerTexture(drawable);
         if (result != VK_SUCCESS) {
             printf("Failed to resize composer texture, result %d", result);
-            destroyComposerTexture(drawable);
+            destroyComposerTexture(std::move(drawable->composerTexture));
             isOperationPending = false;
             return;
         }
@@ -775,7 +773,7 @@ void EffectComposer::apply(Drawable *drawable) {
     isOperationPending = false;
 }
 
-void EffectComposer::init() {
+EffectComposer::EffectComposer() {
     VkResult result;
     
     result = createInstance();

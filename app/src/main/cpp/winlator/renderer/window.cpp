@@ -1,6 +1,154 @@
 #include "window.hpp"
 
-void WindowManager::changeZOrder(int stackMode, Window *window, Window *sibling) {
+#include "cursor.hpp"
+#include "egl.hpp"
+#include "displayx.hpp"
+#include "xserver.hpp"
+
+WindowManager::WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowObj) {
+    this->xserver = xserver;
+    
+    auto rootWindow = std::make_shared<struct Window>();
+    rootWindow->id = env->GetIntField(rootWindowObj, xserver->jniTable->windowID);
+    rootWindow->width = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetWidth);
+    rootWindow->height = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetHeight);
+    rootWindow->x = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetX);
+    rootWindow->y = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetY);
+    rootWindow->z_order = INT32_MIN;
+    rootWindow->className = "";
+    
+    jobject drawableObj = env->CallObjectMethod(rootWindowObj, xserver->jniTable->windowGetContent);
+    jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
+    
+    auto drawable = std::make_unique<struct Drawable>();
+    drawable->id = env->GetIntField(drawableObj, xserver->jniTable->drawableID);
+    drawable->glTexture = nullptr;
+    drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
+    drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
+    drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
+    drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
+    drawable->format = env->GetIntField(gpuImageObj, xserver->jniTable->gpuImageFormat);
+    drawable->data = nullptr;
+    drawable->isDirectContent = false;
+    drawable->isDisplayX = false;
+    
+    rootWindow->drawable = std::move(drawable);
+    
+    rootWindow->cursor = nullptr;
+    rootWindow->parent = nullptr;
+    rootWindow->mapped = true;
+    rootWindow->control = nullptr;
+    rootWindow->enabled = true;
+    rootWindow->inputOutput = true;
+    rootWindow->externalContent = nullptr;
+            
+    this->rootWindow = rootWindow;
+    this->windows[rootWindow->id] = rootWindow;
+    
+    env->DeleteLocalRef(drawableObj);
+    env->DeleteLocalRef(gpuImageObj);
+}
+
+void WindowManager::createWindow(JNIEnv *env, jobject windowObj, jint parentId) {
+    auto window = std::make_shared<struct Window>();
+    window->id = env->GetIntField(windowObj, xserver->jniTable->windowID);
+    window->width = env->CallShortMethod(windowObj, xserver->jniTable->windowGetWidth);
+    window->height = env->CallShortMethod(windowObj, xserver->jniTable->windowGetHeight);
+    window->x = env->CallShortMethod(windowObj, xserver->jniTable->windowGetX);
+    window->y = env->CallShortMethod(windowObj, xserver->jniTable->windowGetY);
+    window->z_order = 100;
+    window->className = "";
+    
+    bool isInputOutput = env->CallBooleanMethod(windowObj, xserver->jniTable->windowIsInputOutput);
+    window->inputOutput = isInputOutput;
+    window->drawable = nullptr;
+    
+    if (isInputOutput) {
+        auto drawable = std::make_unique<struct Drawable>();
+        jobject drawableObj = env->CallObjectMethod(windowObj, xserver->jniTable->windowGetContent);
+        jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
+        
+        drawable->id = env->GetIntField(drawableObj, xserver->jniTable->drawableID);
+        drawable->glTexture = nullptr;
+        drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
+        drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
+        drawable->data = nullptr;
+        
+        drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
+        drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
+        drawable->format = env->GetIntField(gpuImageObj, xserver->jniTable->gpuImageFormat);
+        
+        drawable->isDirectContent = false;
+        drawable->isDisplayX = false;
+        window->drawable = std::move(drawable);
+        
+        
+        env->DeleteLocalRef(drawableObj);
+        env->DeleteLocalRef(gpuImageObj);
+    }
+    
+    window->cursor = nullptr;
+    window->mapped = false;
+    window->parent = nullptr;
+    window->compositeRedirected = false;
+    window->control = nullptr;
+    window->externalContent = nullptr;
+    window->enabled = true;
+    
+    if (parentId > -1) {
+        auto parent = getWindow(parentId);
+        window->parent = parent;
+        parent->children.push_back(window);
+    }
+    
+    auto lock = xserver->windowLock.lock();
+    
+    if (xserver->isDisplayX() && isInputOutput && window->parent) 
+        xserver->displayX->createWindowControl(window);
+    
+    this->windows[window->id] = window;
+}
+
+void WindowManager::mapWindow(Window *window) {
+    if (!getUnviewableWMClass().empty() && !strcmp(window->className.c_str(), getUnviewableWMClass().c_str()))
+        window->enabled = false;
+    
+    window->mapped = true;
+}
+
+void WindowManager::unmapWindow(Window *window) {
+    window->mapped = false;
+}
+
+void WindowManager::changeGeometry(JNIEnv *env, Window *window, int width, int height, int x, int y, bool resized, jobject windowObj) {
+    window->width = width;
+    window->height = height;
+    window->x = x;
+    window->y = y;
+    
+    if (resized && window->inputOutput) {
+        jobject drawableObj = env->CallObjectMethod(windowObj, xserver->jniTable->windowGetContent);
+        jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
+        
+        window->drawable->data = nullptr;
+        window->drawable->width = width;
+        window->drawable->height = height;
+        window->drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
+        window->drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
+        
+        env->DeleteLocalRef(drawableObj);
+        env->DeleteLocalRef(gpuImageObj);
+        
+        if (window->drawable->glTexture != nullptr) 
+            window->drawable->glTexture->sizeChanged = true;
+            
+        if (window->drawable->composerTexture != nullptr)
+            window->drawable->composerTexture->sizeChanged = true;
+    }
+    
+}
+
+void WindowManager::changeZOrder(int stackMode, const std::shared_ptr<Window>& window, Window *sibling) {
     auto parent = window->parent;
     if (!parent)
         return;
@@ -8,7 +156,7 @@ void WindowManager::changeZOrder(int stackMode, Window *window, Window *sibling)
     parent->children.erase(std::remove(parent->children.begin(), parent->children.end(), window), parent->children.end());
     
     if (sibling) {
-        auto it = std::find(parent->children.begin(), parent->children.end(), sibling);
+        auto it = std::find_if(parent->children.begin(), parent->children.end(), [sibling](const std::shared_ptr<Window>& child){ return child.get() == sibling; });
         
         if (it != parent->children.end()) {
             if (stackMode == 1) {
@@ -43,42 +191,10 @@ void WindowManager::changeZOrder(int stackMode, Window *window, Window *sibling)
     }    
 }
 
-void WindowManager::addWindow(int id, std::unique_ptr<struct Window> window) {
-    auto lock = windowLock.lock();
-    this->windows[id] = std::move(window);
-}
-
-Window* WindowManager::getWindow(int id) {
-    auto lock = windowLock.lock();
+void WindowManager::reparentWindow(const std::shared_ptr<Window>& window, const std::shared_ptr<Window>& parent, int x, int y) {
+    window->x = x;
+    window->y = y;
     
-    auto it = windows.find(id);
-    if (it == windows.end())
-        return nullptr;
-    
-    return it->second.get();
-}
-
-void WindowManager::deleteWindow(Window *window) {
-    for (auto childCopy = window->children; auto& child : childCopy)
-        deleteWindow(child);
-        
-    auto parent = window->parent;
-    
-    if (parent) {
-        parent->children.erase(std::remove(parent->children.begin(), 
-            parent->children.end(), window), parent->children.end());
-            
-        if (window->isSurface() && parent->surface == window)
-            parent->surface = nullptr;
-    }
-    
-    {
-        auto lock = windowLock.lock();
-        this->windows.erase(window->id);
-    }
-}
-
-void WindowManager::reparentWindow(Window *window, Window *parent) {
     auto oldParent = window->parent;
     
     if (oldParent != nullptr) {
@@ -90,15 +206,81 @@ void WindowManager::reparentWindow(Window *window, Window *parent) {
     parent->children.push_back(window);
 }
 
-void WindowManager::setRootWindow(Window *window) {
-    this->rootWindow = window;
+void WindowManager::destroyWindowInternal(const std::shared_ptr<Window>& window) {
+    for (auto childCopy = window->children; auto& child : childCopy)
+        destroyWindowInternal(child);
+        
+    auto parent = window->parent;
+    
+    if (parent) {
+        parent->children.erase(std::remove(parent->children.begin(), 
+            parent->children.end(), window), parent->children.end());
+            
+        if (window->isSurface() && parent->surface == window)
+            parent->surface = nullptr;
+    }
+    
+    this->windows.erase(window->id);
 }
 
-Window *WindowManager::getRootWindow() {
+void WindowManager::destroyWindow(std::shared_ptr<Window> window) {
+    
+    {
+        auto lock = xserver->windowLock.lock();
+        destroyWindowInternal(window);
+    }
+    
+    if (xserver->isDisplayX()) {
+        xserver->displayX->queueWindowEvent([this, window] { 
+            if (window->drawable && window->drawable->composerTexture)
+                xserver->effectComposer->destroyComposerTexture(std::move(window->drawable->composerTexture));
+                
+            xserver->displayX->destroyWindowControl(window);
+        });
+    }    
+    else {
+        xserver->renderer->queueEvent([this, window] { 
+            if (window->drawable && window->drawable->glTexture)
+                xserver->renderer->destroyTexture(std::move(window->drawable->glTexture));
+                
+            xserver->renderer->updateScene(); 
+        });
+    }    
+}
+
+std::shared_ptr<Window> WindowManager::getWindow(int id) {
+    auto lock = xserver->windowLock.lock();
+    
+    auto it = windows.find(id);
+    if (it == windows.end())
+        return nullptr;
+    
+    return it->second;
+}
+
+Window* WindowManager::getWindowPtr(int id) {
+    auto lock = xserver->windowLock.lock();
+    
+    auto it = windows.find(id);
+    if (it == windows.end())
+        return nullptr;
+    
+    return it->second.get();
+}
+
+std::shared_ptr<Window> WindowManager::getRootWindow() {
     return this->rootWindow;
 }
 
-std::unordered_map<int, std::unique_ptr<struct Window>>& WindowManager::getWindowTree() {
+std::shared_ptr<Window>& WindowManager::getRootWindowRef() {
+    return this->rootWindow;
+}
+
+Window* WindowManager::getRootWindowPtr() {
+    return this->rootWindow.get();
+}
+
+std::unordered_map<int, std::shared_ptr<struct Window>>& WindowManager::getWindowTree() {
     return this->windows;
 }
 

@@ -2,8 +2,10 @@
 
 #include <unordered_map>
 
+#include <android/asset_manager_jni.h>
+
+#include "window.hpp"
 #include "drawable.hpp"
-#include "renderer_jni.hpp"
 
 struct Cursor {
     int id;
@@ -14,31 +16,43 @@ struct Cursor {
 };
 
 struct Pointer {
-    int posX;
-    int posY;
+    int x;
+    int y;
+    
+    Pointer (int x, int y) {
+        this->x = x;
+        this->y = y;
+    }
+    
+    void set(int x, int y) {
+        this->x = x;
+        this->y = y;
+    }
 };
 
-struct CursorLock {
-    std::mutex mutex;
-   
-   std::unique_lock<std::mutex> lock() {
-       return std::unique_lock<std::mutex>(mutex);
-   }
-};
+class XServer;
+struct Window;
 
 class CursorManager {
     private:
-        std::unordered_map<int, std::unique_ptr<struct Cursor>> cursors;
-        std::unique_ptr<struct Cursor> rootCursor;
+        std::unordered_map<int, std::shared_ptr<Cursor>> cursors;
+        std::unique_ptr<Cursor> rootCursor;
+        XServer *xserver;
         
     public: 
-        Pointer pointer{0, 0};
         ASurfaceControl *control;
-        CursorLock cursorLock;
+        std::unique_ptr<Pointer> pointer;
         
-        void setRootCursor(std::unique_ptr<struct Cursor> cursor);
+        void createCursor(JNIEnv *, jobject);
+        void bindCursor(std::shared_ptr<Cursor>, Window *, bool);
+        void removeCursor(JNIEnv *env, std::shared_ptr<Cursor>);
+        
         Cursor *getRootCursor();
-        void addCursor(int id, std::unique_ptr<struct Cursor> cursor);
-        void removeCursor(JNIEnv *env, Cursor *cursor);
-        Cursor *getCursor(int id);
+        std::shared_ptr<Cursor> getCursor(int);
+        
+        void setPointer(int, int);
+        int getPointerX();
+        int getPointerY();
+        
+        CursorManager(XServer *, JNIEnv *, jobject);
 };
