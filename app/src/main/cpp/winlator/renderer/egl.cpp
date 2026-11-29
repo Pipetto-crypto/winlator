@@ -45,6 +45,8 @@ void EGLRenderer::changeSurface(int width, int height) {
 void EGLRenderer::stop() {
     stopped = true;
     xserver->windowLock.notify();
+    
+    renderingThread.join();
 }
 
 void EGLRenderer::pause() {
@@ -90,6 +92,26 @@ void EGLRenderer::renderingThreadLoop() {
         
         if (stopped) {
             printf("Stopping renderingThread");
+            
+            for (const auto& entry : xserver->windowManager->getWindowTree()) {
+                auto window = entry.second.get();
+                destroyTexture(std::move(window->drawable->glTexture));
+            }
+            
+            for (const auto& entry : xserver->cursorManager->getCursorTree()) {
+                auto cursor = entry.second.get();
+                destroyTexture(std::move(cursor->image->glTexture));
+            }
+            
+            auto rootCursor = xserver->cursorManager->getRootCursor();
+            if (rootCursor && rootCursor->image && rootCursor->image->glTexture)
+                destroyTexture(std::move(rootCursor->image->glTexture));
+            
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            destroyEGLSurface();
+            destroyEGLContext();
+            
+            xserver->detachEnv();
             return;
         }
         

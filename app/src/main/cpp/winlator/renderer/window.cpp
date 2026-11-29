@@ -49,6 +49,10 @@ WindowManager::WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowOb
     env->DeleteLocalRef(gpuImageObj);
 }
 
+WindowManager::~WindowManager() {
+    this->windows.clear();
+}
+
 void WindowManager::createWindow(JNIEnv *env, jobject windowObj, jint parentId) {
     auto window = std::make_shared<struct Window>();
     window->id = env->GetIntField(windowObj, xserver->jniTable->windowID);
@@ -103,7 +107,7 @@ void WindowManager::createWindow(JNIEnv *env, jobject windowObj, jint parentId) 
     
     auto lock = xserver->windowLock.lock();
     
-    if (xserver->isDisplayX() && isInputOutput && window->parent) 
+    if (xserver->isDisplayX() && isInputOutput && window->parent && window->parent->control)
         xserver->displayX->createWindowControl(window);
     
     this->windows[window->id] = window;
@@ -206,9 +210,9 @@ void WindowManager::reparentWindow(const std::shared_ptr<Window>& window, const 
     parent->children.push_back(window);
 }
 
-void WindowManager::destroyWindowInternal(const std::shared_ptr<Window>& window) {
+void WindowManager::destroyWindowHierarchy(const std::shared_ptr<Window>& window, std::vector<std::shared_ptr<Window>>& destroyedWindows) {
     for (auto childCopy = window->children; auto& child : childCopy)
-        destroyWindowInternal(child);
+        destroyWindowHierarchy(child, destroyedWindows);
         
     auto parent = window->parent;
     
@@ -221,27 +225,33 @@ void WindowManager::destroyWindowInternal(const std::shared_ptr<Window>& window)
     }
     
     this->windows.erase(window->id);
+    destroyedWindows.push_back(window);
 }
 
 void WindowManager::destroyWindow(std::shared_ptr<Window> window) {
+    std::vector<std::shared_ptr<Window>> destroyedWindows;
     
     {
         auto lock = xserver->windowLock.lock();
-        destroyWindowInternal(window);
+        destroyWindowHierarchy(window, destroyedWindows);
     }
     
     if (xserver->isDisplayX()) {
-        xserver->displayX->queueWindowEvent([this, window] { 
-            if (window->drawable && window->drawable->composerTexture)
-                xserver->effectComposer->destroyComposerTexture(std::move(window->drawable->composerTexture));
+        xserver->displayX->queueWindowEvent([this, destroyedWindows] { 
+            for (const auto& window : destroyedWindows) {
+                if (window->drawable && window->drawable->composerTexture)
+                    xserver->effectComposer->destroyComposerTexture(std::move(window->drawable->composerTexture));
+            }
                 
-            xserver->displayX->destroyWindowControl(window);
+            xserver->displayX->destroyWindowHierarchy(destroyedWindows);
         });
     }    
     else {
-        xserver->renderer->queueEvent([this, window] { 
-            if (window->drawable && window->drawable->glTexture)
-                xserver->renderer->destroyTexture(std::move(window->drawable->glTexture));
+        xserver->renderer->queueEvent([this, destroyedWindows] { 
+            for (const auto& window : destroyedWindows) {
+                if (window->drawable && window->drawable->glTexture)
+                    xserver->renderer->destroyTexture(std::move(window->drawable->glTexture));
+            }    
                 
             xserver->renderer->updateScene(); 
         });
@@ -280,7 +290,7 @@ Window* WindowManager::getRootWindowPtr() {
     return this->rootWindow.get();
 }
 
-std::unordered_map<int, std::shared_ptr<struct Window>>& WindowManager::getWindowTree() {
+std::unordered_map<int, std::shared_ptr<Window>>& WindowManager::getWindowTree() {
     return this->windows;
 }
 

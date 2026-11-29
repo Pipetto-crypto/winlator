@@ -75,8 +75,12 @@ CursorManager::CursorManager(XServer *xserver, JNIEnv *env, jobject context) {
     rootCursor->visible = true;
     
     this->pointer = std::make_unique<Pointer>(0, 0);
-    
     this->rootCursor = std::move(rootCursor);
+}
+
+CursorManager::~CursorManager() {
+    this->cursors.clear();
+    AHardwareBuffer_release(rootCursor->image->ahb);
 }
 
 void CursorManager::createCursor(JNIEnv *env, jobject cursorObj) {
@@ -174,4 +178,8 @@ int CursorManager::getPointerX() {
 
 int CursorManager::getPointerY() {
     return this->pointer->y;
+}
+
+std::unordered_map<int, std::shared_ptr<Cursor>>& CursorManager::getCursorTree() {
+    return this->cursors;
 }

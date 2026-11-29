@@ -160,6 +160,7 @@ void DisplayX::networkThreadLoop() {
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
         if (stopped) {
             printf("Stopping networkThread");
+            xserver->detachEnv();
             return;
         }
         
@@ -444,6 +445,24 @@ void DisplayX::windowThreadLoop() {
         
         if (stopped) {
             printf("Stopping windowThread");
+            
+            for (const auto& entry : xserver->windowManager->getWindowTree()) {
+                auto window = entry.second.get();
+                if (!window->control)
+                    continue;
+                    
+                xserver->funcTable->pfnASurfaceControlRelease(window->control);
+                window->control = nullptr;
+            }
+            
+            if (xserver->cursorManager->control)
+                destroyRootCursorControl();
+            
+            auto& rootWindow = xserver->windowManager->getRootWindowRef();
+            if (rootWindow && rootWindow->control)
+                destroyRootWindowControl();
+                
+            xserver->detachEnv();    
             return;
         }
         
@@ -622,11 +641,12 @@ void DisplayX::cursorThreadLoop() {
         auto lock = xserver->cursorLock.lock();
         
         xserver->cursorLock.wait(lock, [&]{ 
-            return stopped || ((cursorUpdate || !cursorQueue.empty()) && hasSurface && surfaceChanged && !paused);
+            return stopped || ((cursorUpdate || !cursorQueue.empty()) && hasSurface && surfaceChanged && xserver->cursorManager->control && !paused);
         });
         
         if (stopped) {
             printf("Stopping cursorThread");
+            xserver->detachEnv();
             return;
         }
         
@@ -752,8 +772,13 @@ void DisplayX::stop() {
     int val = 1;
     write(stopFd, &val, 4);
     
+    networkThread.join();
+    
     xserver->windowLock.notify();
+    windowThread.join();
+    
     xserver->cursorLock.notify();
+    cursorThread.join();
     
     close(stopFd);   
     close(epollFd);
@@ -855,10 +880,9 @@ void DisplayX::requestCursorUpdate() {
 }
 
 void DisplayX::createWindowControl(std::shared_ptr<Window>& window) {
-    if (window->control)
-        return;
-        
     window->control = xserver->funcTable->pfnASurfaceControlCreate(window->parent->control, "displayx");
+    if (!window->control)
+        return;
     
     xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, window->control, window->z_order);
     xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
@@ -880,17 +904,17 @@ void DisplayX::createWindowControl(std::shared_ptr<Window>& window) {
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
-void DisplayX::destroyWindowControl(std::shared_ptr<Window> window) {
-    auto lock = xserver->windowLock.lock();
+void DisplayX::destroyWindowHierarchy(std::vector<std::shared_ptr<Window>> hierarchy) {
+    for (const auto& window : hierarchy) {
+        auto lock = xserver->windowLock.lock();
     
-    if (!window || !window->control)
-        return;
-    
-    presentRequests.removeWindow(window.get());
-    
-    unmapWindow(window.get());
-    xserver->funcTable->pfnASurfaceControlRelease(window->control);
-    window->control = nullptr;
+        if (!window || !window->control)
+            return;
+            
+        presentRequests.removeWindow(window.get());    
+        xserver->funcTable->pfnASurfaceControlRelease(window->control);
+        window->control = nullptr;
+    }
 }
 
 void DisplayX::mapWindow(Window *window) {
@@ -951,15 +975,10 @@ void DisplayX::updateCursor(Cursor *cursor) {
 }
 
 void DisplayX::createRootCursorControl() {
-    auto lock = xserver->cursorLock.lock();
-    
-    if (xserver->cursorManager->control)
-        return;
-    
     auto rootCursor = xserver->cursorManager->getRootCursor();
     auto rootWindow = xserver->windowManager->getRootWindow();
     
-    if (!rootCursor || !rootWindow) 
+    if (!rootCursor || !rootWindow || !rootWindow->control) 
         return;
     
     xserver->cursorManager->control = xserver->funcTable->pfnASurfaceControlCreate(rootWindow->control, "displayx");
@@ -1033,11 +1052,9 @@ void DisplayX::destroyRootWindowControl() {
 }
 
 void DisplayX::destroyRootCursorControl() {
-    auto lock = xserver->cursorLock.lock();
     if (!xserver->cursorManager->control)
         return;
     
-
     xserver->funcTable->pfnASurfaceControlRelease(xserver->cursorManager->control);
     xserver->cursorManager->control = nullptr;
 }

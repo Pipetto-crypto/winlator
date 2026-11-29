@@ -132,4 +132,16 @@ struct JNITable {
         env->DeleteLocalRef(gpuImageClass);
         env->DeleteLocalRef(xserverDisplayActivityClass);
     }
+    
+    void destroy (JNIEnv *env) {
+        env->DeleteGlobalRef(this->xserverClass);
+        env->DeleteGlobalRef(this->windowClass);
+        env->DeleteGlobalRef(this->windowManagerClass);
+        env->DeleteGlobalRef(this->windowAttributesClass);
+        env->DeleteGlobalRef(this->inputDeviceManagerClass);
+        env->DeleteGlobalRef(this->drawableClass);
+        env->DeleteGlobalRef(this->cursorClass);
+        env->DeleteGlobalRef(this->gpuImageClass);
+        env->DeleteGlobalRef(this->xserverDisplayActivityClass);
+    }
 };

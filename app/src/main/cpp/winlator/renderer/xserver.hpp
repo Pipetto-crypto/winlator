@@ -47,13 +47,13 @@ class XServer {
         float refreshRate;
         bool isShowFPS;
         
-        JNITable *jniTable;
-        FuncTable *funcTable;
-        EGLRenderer *renderer;
-        EffectComposer *effectComposer;
-        DisplayX *displayX;
-        WindowManager *windowManager;
-        CursorManager *cursorManager;
+        JNITable *jniTable = nullptr;
+        FuncTable *funcTable = nullptr;
+        EGLRenderer *renderer = nullptr;
+        EffectComposer *effectComposer = nullptr;
+        DisplayX *displayX = nullptr;
+        WindowManager *windowManager = nullptr;
+        CursorManager *cursorManager = nullptr;
         
         XLock windowLock;
         XLock cursorLock;
@@ -61,9 +61,13 @@ class XServer {
         XLock envLock;
         std::unordered_map<int, JNIEnv *> envMap;
         
-        XServer(JavaVM *vm, JNIEnv *env);
         JNIEnv *getEnv();
+        void detachEnv();
+        
         void init(JNIEnv *env, jobject context, jobject xServer);
+        void destroy(JNIEnv *env);
+        
+        XServer(JavaVM *vm, JNIEnv *env);
         
         bool isDisplayX() {
             return this->displayDriver == "displayx";

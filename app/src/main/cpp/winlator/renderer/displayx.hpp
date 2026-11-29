@@ -284,7 +284,7 @@ class DisplayX {
         void requestCursorUpdate();
         
         void createWindowControl(std::shared_ptr<Window>&);
-        void destroyWindowControl(std::shared_ptr<Window>);
+        void destroyWindowHierarchy(std::vector<std::shared_ptr<Window>>);
         
         void mapWindow(Window *);
         void unmapWindow(Window *);

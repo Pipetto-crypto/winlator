@@ -30,6 +30,21 @@ JNIEnv* XServer::getEnv() {
     return env;
 }
 
+void XServer::detachEnv() {
+    auto lock = envLock.lock();
+    
+    int tid = gettid();
+    
+    auto it = envMap.find(tid);
+    if (it == envMap.end())
+        return;
+    
+    envMap.erase(it);
+    lock.unlock();
+    
+    vm->DetachCurrentThread();
+}
+
 XServer::XServer(JavaVM *vm, JNIEnv *env) {
     this->vm = vm;
             
@@ -78,3 +93,28 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     env->DeleteLocalRef(windowManagerObj);
     env->DeleteLocalRef(inputDeviceManagerObj);
  }
+ 
+ void XServer::destroy(JNIEnv *env) {
+    if (jniTable) {
+        jniTable->destroy(env);
+        delete jniTable;
+    }
+    
+    if (funcTable)
+        delete funcTable;
+    
+    if (renderer)    
+        delete renderer;
+    
+    if (displayX)    
+        delete displayX;
+        
+    if (effectComposer)     
+        delete effectComposer;
+        
+    if (cursorManager)    
+        delete cursorManager;
+        
+    if (windowManager)    
+        delete windowManager;
+}

@@ -887,7 +887,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (preloaderDialog != null && preloaderDialog.isShowing()) preloaderDialog.closeOnUiThread();
                 if (winHandler != null) winHandler.stop();
                 if (wineRequestHandler != null) wineRequestHandler.stop();
-                xServerView.onDestroy();
+                
                 /* Gracefully terminate all running wine processes */
                 ProcessHelper.terminateAllWineProcesses();
                 /* Wait until all processes have gracefully terminated, forcefully killing them only after a certain amount of time */
@@ -898,6 +898,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                         break;
                     }
                 }
+                
+                xServerView.onDestroy();
+                
                 preloaderDialog.closeOnUiThread();
                 
                 if (NotificationService.isRunning()) {

@@ -54,5 +54,8 @@ class CursorManager {
         int getPointerX();
         int getPointerY();
         
+        std::unordered_map<int, std::shared_ptr<Cursor>>& getCursorTree();
+        
         CursorManager(XServer *, JNIEnv *, jobject);
+        ~CursorManager();
 };

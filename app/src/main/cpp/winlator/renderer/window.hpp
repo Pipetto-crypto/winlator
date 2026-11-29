@@ -122,7 +122,7 @@ class WindowManager {
         std::string unviewableWMClass;
         XServer *xserver;
         
-        void destroyWindowInternal(const std::shared_ptr<Window>&);
+        void destroyWindowHierarchy(const std::shared_ptr<Window>&, std::vector<std::shared_ptr<Window>>&);
     
     public:
         void createWindow(JNIEnv *, jobject, int);
@@ -146,4 +146,5 @@ class WindowManager {
         Window* getWindowPtr(int);
         
         WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowObj);
+        ~WindowManager();
 };
