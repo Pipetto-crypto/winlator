@@ -14,7 +14,12 @@ int64_t DisplayX::getCurrentTimeNanos() {
 
 void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
     auto *self = reinterpret_cast<DisplayX *>(data);
-   
+    if (!self)
+        return;
+        
+    if (self->stopped)
+        return;
+        
     if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused) {
         self->xserver->cursorLock.notify();
     }
@@ -55,6 +60,11 @@ void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
 
 void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackData, void* data) {
     auto *self = reinterpret_cast<DisplayX *>(data);
+    if (!self)
+        return;
+        
+    if (self->stopped)
+        return;    
    
     if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused) {
         self->xserver->cursorLock.notify();
@@ -256,7 +266,7 @@ void DisplayX::networkThreadLoop() {
                                 
                                 ASurfaceTransaction *temp = xserver->funcTable->pfnASurfaceTransactionCreate();
                                 if (!temp)
-                                    return;
+                                    continue;
                                     
                                 if (presentMode == VK_PRESENT_MODE_FIFO_KHR) {  
                                     xserver->funcTable->pfnASurfaceTransactionSetEnableBackPressure(temp, window->control, true);
@@ -376,7 +386,7 @@ void DisplayX::networkThreadLoop() {
                             
                             ASurfaceTransaction *temp = xserver->funcTable->pfnASurfaceTransactionCreate();
                             if (!temp)
-                                return;
+                                continue;
                                 
                             xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataSmpte2086(temp, swapchain->window->control, &smpteMetadata);
                             xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataCta8613(temp, swapchain->window->control, &ctaMetadata);
@@ -591,7 +601,7 @@ void DisplayX::onCompleteCallback(void *context, ASurfaceTransactionStats *stats
         start = start + count * sizeof(uint32_t);
     }
     
-    send(completeContext->clientFd, buf, start, 0);
+    send(completeContext->clientFd, buf, start, MSG_NOSIGNAL);
 }
 
 void DisplayX::cursorThreadLoop() {
@@ -730,13 +740,15 @@ DisplayX::DisplayX(XServer *xserver) {
 }
 
 void DisplayX::stop() {
+    stopped = true;
+    
     if (isPerformanceHintAPIAvailable() && performanceHintSession) {
         xserver->funcTable->pfnAPerformanceHintCloseSession(performanceHintSession);
+        performanceHintSession = nullptr;
     }
     
-    stopped = true;
-    int val = 1;
-    write(stopFd, &val, 4);
+    uint64_t val = 1;
+    write(stopFd, &val, sizeof(val));
     
     networkThread.join();
     
