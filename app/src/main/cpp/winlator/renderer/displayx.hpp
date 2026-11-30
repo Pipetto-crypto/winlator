@@ -30,6 +30,8 @@
 #include <string.h>
 #include <sys/eventfd.h>
 
+#include "displayx_swapchain.hpp"
+
 #include "window.hpp"
 #include "cursor.hpp"
 #include "drawable.hpp"
@@ -63,19 +65,6 @@ class DisplayX {
             CREATE_SURFACE,
             DESTROY_SURFACE,
             CHANGE_SURFACE
-        };
-        
-        struct DisplayXSwapchain {
-            uint8_t id;
-            std::shared_ptr<Window> window;
-            uint32_t imageCount;
-            uint32_t presentMode;
-            uint32_t format;
-            uint32_t colorSpace;
-            uint32_t width;
-            uint32_t height;
-            int fd;
-            std::vector<std::unique_ptr<Drawable>> images;
         };
         
         struct PresentRequest {
@@ -231,7 +220,7 @@ class DisplayX {
         int stopFd;
         int serverFd;
         int epollFd;
-        std::unordered_map<uint8_t, std::unique_ptr<DisplayXSwapchain>> clientSwapchains;
+        SwapchainManager *swapchainManager;
         std::thread networkThread;
         
         std::queue<std::function<void()>> cursorQueue;

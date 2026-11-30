@@ -160,6 +160,8 @@ void DisplayX::networkThreadLoop() {
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
         if (stopped) {
             printf("Stopping networkThread");
+            swapchainManager->destroy();
+            delete swapchainManager;
             xserver->detachEnv();
             return;
         }
@@ -267,43 +269,13 @@ void DisplayX::networkThreadLoop() {
                             
                                 xserver->funcTable->pfnASurfaceTransactionApply(temp);
                                 xserver->funcTable->pfnASurfaceTransactionDelete(temp);
+                                
+                                window->parent->surface = window;
                             }
                             
                             printf("Creating client swapchain: id %d, images %d, presentMode %d, format %d, colorSpace %d", id, imageCount, presentMode, format, colorSpace);
                             
-                            auto swapchain = std::make_unique<DisplayXSwapchain>();
-                            swapchain->id = id;
-                            swapchain->window = window;
-                            swapchain->width = window->width;
-                            swapchain->height = window->height;
-                            swapchain->imageCount = imageCount;
-                            swapchain->presentMode = presentMode;
-                            swapchain->format = format;
-                            swapchain->colorSpace = colorSpace;
-                            swapchain->fd = events[i].data.fd;
-                            
-                            swapchain->images.resize(imageCount);
-                            for (uint32_t j = 0; j < imageCount; j++) {
-                                auto drawable = std::make_unique<Drawable>();
-                                drawable->id = -1;
-                                drawable->width = window->width;
-                                drawable->height = window->height;
-                                drawable->data = nullptr;
-                                AHardwareBuffer_recvHandleFromUnixSocket(events[i].data.fd, &drawable->ahb);
-                                AHardwareBuffer_Desc outDesc{};
-                                AHardwareBuffer_describe(drawable->ahb, &outDesc);
-                                drawable->stride = outDesc.stride;
-                                drawable->format = outDesc.format;
-                                drawable->isDirectContent = false;
-                                drawable->isDisplayX = true;
-                                drawable->sync_fence = -1;
-                                
-                                swapchain->images[j] = std::move(drawable);
-                            }
-                            
-                            window->parent->surface = window;
-                            
-                            clientSwapchains[id] = std::move(swapchain);
+                            swapchainManager->createSwapchain(id, window, imageCount, presentMode, format, colorSpace, events[i].data.fd);
                             
                             break;
                         }
@@ -328,7 +300,7 @@ void DisplayX::networkThreadLoop() {
                             memcpy(&index, buf + 5, 4);
                             memcpy(&presentId, buf + 9, 8);
                             
-                            auto swapchain = clientSwapchains[id].get();
+                            auto swapchain = swapchainManager->getSwapchain(id);
                             if (!swapchain)
                                 continue;
 
@@ -371,17 +343,9 @@ void DisplayX::networkThreadLoop() {
                                 
                             memcpy(&id, buf + 4, 1);
                             
-                            auto swapchain = clientSwapchains[id].get();
-                            if (!swapchain)
-                                continue;
-                            
                             printf("Destroying client swapchain: id %d", id);
                             
-                            swapchain->images.clear();
-                            clientSwapchains.erase(id);
-                            
-                            swapchain->window->externalContent = nullptr;
-                            
+                            swapchainManager->destroySwapchain(id);
                             break;
                         }
                         case DisplayXCodes::HDR_METADATA: {
@@ -413,7 +377,7 @@ void DisplayX::networkThreadLoop() {
                             UNSERIALIZE_METADATA(&ctaMetadata.maxContentLightLevel);
                             UNSERIALIZE_METADATA(&ctaMetadata.maxFrameAverageLightLevel);
                             
-                            auto swapchain = clientSwapchains[id].get();
+                            auto swapchain = swapchainManager->getSwapchain(id);
                             if (!swapchain)
                                 continue;
                             
@@ -764,6 +728,8 @@ DisplayX::DisplayX(XServer *xserver) {
     windowThread = std::thread(&DisplayX::windowThreadLoop, this);
     networkThread = std::thread(&DisplayX::networkThreadLoop, this);
     cursorThread = std::thread(&DisplayX::cursorThreadLoop, this);
+    
+    swapchainManager = new SwapchainManager(xserver, epollFd);
    
     this->choreographer = xserver->funcTable->pfnAChoreographerGetInstance();
     
@@ -1145,14 +1111,14 @@ void DisplayX::restoreControlState() {
     
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
     
-    for (auto it = clientSwapchains.begin(); it != clientSwapchains.end(); it++) {
+    for (const auto& entry : swapchainManager->getSwapchainTree()) {
         char buf[32];
         
         uint32_t requestCode = DisplayXCodes::RESET_STATE;
         memcpy(buf, &requestCode, 4);
         
-        memcpy(buf + 4, &it->second->id, 1);
-        send(it->second->fd, buf, 5, 0);
+        memcpy(buf + 4, &entry.first, 1);
+        send(entry.second->fd, buf, 5, 0);
     }
 }
 
