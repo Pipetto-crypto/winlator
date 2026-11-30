@@ -21,7 +21,7 @@ void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
     
     {
         auto lock = self->xserver->windowLock.lock();
-        if (!self->presentRequests.empty() && self->presentRR) {
+        if (!self->presentQueue->empty() && self->presentRR) {
             self->requestUpdate = true;
             self->xserver->windowLock.notify();
         }
@@ -37,7 +37,7 @@ void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
         self->performanceHintSession = self->xserver->funcTable->pfnAPerformanceHintCreateSession(self->performanceHintManager,
             tids.data(), tids.size(), targetWorkDuration);
     }     
-    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentRequests.empty() && !self->presentRR))) {
+    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentQueue->empty() && !self->presentRR))) {
         if (self->previousReportedWorkTime == 0) {
             auto currentTime = self->getCurrentTimeNanos();
             self->previousReportedWorkTime = currentTime;
@@ -66,9 +66,9 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
     {
         auto lock = self->xserver->windowLock.lock();
         
-        self->presentRequests.setVsyncId(id);
+        self->presentQueue->setVsyncId(id);
         
-        if (!self->presentRequests.empty() && self->presentRR) {
+        if (!self->presentQueue->empty() && self->presentRR) {
             self->requestUpdate = true;
             self->xserver->windowLock.notify();
         }
@@ -84,7 +84,7 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
         self->performanceHintSession = self->xserver->funcTable->pfnAPerformanceHintCreateSession(self->performanceHintManager,
             tids.data(), tids.size(), targetWorkDuration);
     }     
-    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentRequests.empty() && !self->presentRR))) {
+    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentQueue->empty() && !self->presentRR))) {
         if (self->previousReportedWorkTime == 0) {
             auto currentTime = self->getCurrentTimeNanos();
             self->previousReportedWorkTime = currentTime;
@@ -315,18 +315,7 @@ void DisplayX::networkThreadLoop() {
                             swapchain->window->externalContent = drawable;
                             swapchain->fd = events[i].data.fd;
                             
-                            auto presentRequest = std::make_unique<PresentRequest>();
-                            presentRequest->drawable = drawable;
-                            presentRequest->sync_fence = sync_fence;
-                            presentRequest->presentId = presentId;
-                            presentRequest->index = index;
-                            presentRequest->clientFd = events[i].data.fd;
-                            presentRequest->window = swapchain->window.get();
-                            presentRequest->swapchainId = swapchain->id;
-                            presentRequest->colorSpace = swapchain->colorSpace;
-                            presentRequest->presentMode = swapchain->presentMode;
-                            
-                            presentRequests.push(std::move(presentRequest), swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
+                            presentQueue->addRequest(drawable, swapchain, index, presentId, sync_fence, swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
                             if (xserver->isShowFPS) 
                                 env->CallVoidMethod(xserver->xserverDisplayActivityObj, xserver->jniTable->updateFrameRating, swapchain->window->id);
                            
@@ -414,7 +403,7 @@ void DisplayX::windowThreadLoop() {
         
         auto lock = xserver->windowLock.lock();
         xserver->windowLock.wait(lock, [&]{ 
-            return stopped || state != State::NONE || !windowQueue.empty() || ((requestUpdate && presentRR) || (!presentRequests.empty() && !presentRR));
+            return stopped || state != State::NONE || !windowQueue.empty() || ((requestUpdate && presentRR) || (!presentQueue->empty() && !presentRR));
         });
         
         if (stopped) {
@@ -491,15 +480,15 @@ void DisplayX::windowThreadLoop() {
         
         if (hasSurface && surfaceChanged && !paused) {
             if (!presentRR) {
-                requests = presentRequests.getLast();
+                requests = presentQueue->getLast();
             }
             else {
-                requests = presentRequests.buildWindowTree();
+                requests = presentQueue->buildWindowTree();
                 requestUpdate = false;
             }
             
-            if (presentRequests.hasVsyncId())
-                xserver->funcTable->pfnASurfaceTransactionSetFrameTimeline(windowTransaction, presentRequests.getVsyncId());
+            if (presentQueue->hasVsyncId())
+                xserver->funcTable->pfnASurfaceTransactionSetFrameTimeline(windowTransaction, presentQueue->getVsyncId());
         }
         
         lock.unlock();
@@ -724,12 +713,13 @@ DisplayX::DisplayX(XServer *xserver) {
     
     windowTransaction = xserver->funcTable->pfnASurfaceTransactionCreate();
     cursorTransaction = xserver->funcTable->pfnASurfaceTransactionCreate();
+    
+    swapchainManager = new SwapchainManager(xserver, epollFd);
+    presentQueue = new PresentQueue();
         
     windowThread = std::thread(&DisplayX::windowThreadLoop, this);
     networkThread = std::thread(&DisplayX::networkThreadLoop, this);
     cursorThread = std::thread(&DisplayX::cursorThreadLoop, this);
-    
-    swapchainManager = new SwapchainManager(xserver, epollFd);
    
     this->choreographer = xserver->funcTable->pfnAChoreographerGetInstance();
     
@@ -759,6 +749,8 @@ void DisplayX::stop() {
     close(stopFd);   
     close(epollFd);
     close(serverFd);
+    
+    delete presentQueue;
     
     xserver->funcTable->pfnASurfaceTransactionDelete(windowTransaction);
     xserver->funcTable->pfnASurfaceTransactionDelete(cursorTransaction);
@@ -825,19 +817,8 @@ void DisplayX::requestWindowUpdate(Window *window) {
     
     if (xserver->effectComposer->isSuitableForColorSwap(drawable))
         xserver->effectComposer->apply(drawable);
-        
-    auto presentRequest = std::make_unique<PresentRequest>();
-    presentRequest->drawable = window->hasExternalContents() ? window->externalContent : drawable;
-    presentRequest->sync_fence = -1;
-    presentRequest->presentId = UINT64_MAX;
-    presentRequest->clientFd = -1;
-    presentRequest->window = window;
-    presentRequest->swapchainId = -1;
-    presentRequest->presentMode = -1;
-    presentRequest->colorSpace = UINT32_MAX;
-    presentRequest->index = -1;
     
-    presentRequests.push(std::move(presentRequest), true);
+    presentQueue->addRequest(window, window->hasExternalContents() ? window->externalContent : drawable);
     if (!presentRR)
         xserver->windowLock.notify();
 }
@@ -892,7 +873,7 @@ void DisplayX::destroyWindowHierarchy(std::vector<std::shared_ptr<Window>> hiera
         if (!window || !window->control)
             return;
             
-        presentRequests.removeWindow(window.get());    
+        presentQueue->removeRequest(window.get());    
         xserver->funcTable->pfnASurfaceControlRelease(window->control);
         window->control = nullptr;
     }

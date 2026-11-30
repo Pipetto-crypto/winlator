@@ -31,6 +31,7 @@
 #include <sys/eventfd.h>
 
 #include "displayx_swapchain.hpp"
+#include "displayx_present_queue.hpp"
 
 #include "window.hpp"
 #include "cursor.hpp"
@@ -67,126 +68,6 @@ class DisplayX {
             CHANGE_SURFACE
         };
         
-        struct PresentRequest {
-            Drawable *drawable;
-            int sync_fence;
-            uint64_t presentId;
-            uint8_t swapchainId;
-            uint32_t presentMode;
-            uint32_t colorSpace;
-            uint32_t index;
-            int clientFd;
-            Window *window;
-        };
-        
-        class PresentQueue {
-            private:
-                std::unordered_map<Window *, std::deque<std::unique_ptr<PresentRequest>>> mUpdatableWindows;
-                std::vector<Window *> mUpdatedWindows;
-                
-                AVsyncId vsyncId = -1;
-
-            public:
-                void push(std::unique_ptr<PresentRequest> request, bool singleElement) {
-                    if (!request || !request->window)
-                        return;
-                        
-                    auto &queue = mUpdatableWindows[request->window];    
-                    mUpdatedWindows.push_back(request->window);
-                    
-                    if (queue.empty()) {
-                        queue.push_back(std::move(request));
-                        return;
-                    }
-                    
-                    if (singleElement) {
-                        auto &item = queue.front();
-                        if (item->sync_fence >= 0) 
-                            close(item->sync_fence);
-                            
-                        queue.pop_front();
-                        queue.push_back(std::move(request));
-                        return;
-                    }
-                    
-                    queue.push_back(std::move(request));
-                }
-                
-                void removeWindow(Window *window) {
-                    if (!window)
-                        return;
-                        
-                    auto it = mUpdatableWindows.find(window);
-                    if (it == mUpdatableWindows.end())
-                        return;
-                        
-                    for (auto& request : it->second) {
-                        if (request->sync_fence >= 0)
-                            close(request->sync_fence);
-                    }
-                    
-                    it->second.clear();
-                    
-                    auto itv = std::find(mUpdatedWindows.begin(), mUpdatedWindows.end(), window);
-                    if (itv != mUpdatedWindows.end()) 
-                        mUpdatedWindows.erase(itv);
-                        
-                    mUpdatableWindows.erase(it);    
-                }
-
-                std::deque<std::unique_ptr<PresentRequest>> getLast() {
-                    if (mUpdatedWindows.empty())
-                        return {};
-                        
-                    Window *lastUpdatedWindow = mUpdatedWindows.back();
-                    mUpdatedWindows.pop_back();
-                        
-                    auto it = mUpdatableWindows.find(lastUpdatedWindow);
-                    if (it == mUpdatableWindows.end() || it->second.empty())
-                        return {};
-                    
-                    return std::exchange(it->second, {});
-                }
-                
-                std::deque<std::unique_ptr<PresentRequest>> buildWindowTree() {
-                    std::deque<std::unique_ptr<PresentRequest>> out;
-                    
-                    for (auto *window : mUpdatedWindows) {
-                        auto it = mUpdatableWindows.find(window);
-                        if (it == mUpdatableWindows.end() || it->second.empty())
-                            continue;
-                            
-                        auto &queue = it->second;
-                        if (out.empty()) {
-                            out.swap(queue);
-                        }
-                        else {
-                            out.insert(out.end(), std::make_move_iterator(queue.begin()), std::make_move_iterator(queue.end()));
-                            queue.clear();
-                        }
-                    }
-                    
-                    mUpdatedWindows.clear();
-                    return out;
-                }
-
-                bool empty() const {
-                    return mUpdatedWindows.empty();
-                }
-                
-                bool hasVsyncId() {
-                    return vsyncId != -1;
-                }
-                
-                AVsyncId getVsyncId() {
-                    return vsyncId;
-                }
-                
-                void setVsyncId(AVsyncId id) {
-                    vsyncId = id;
-                }
-        };
-        
         struct OnCompleteParams {
             uint64_t presentId;
             std::vector<uint32_t> indexes;
@@ -214,7 +95,7 @@ class DisplayX {
         ASurfaceTransaction *cursorTransaction;
         
         std::queue<std::function<void()>> windowQueue;
-        PresentQueue presentRequests;
+        PresentQueue *presentQueue;
         std::thread windowThread;
         
         int stopFd;
