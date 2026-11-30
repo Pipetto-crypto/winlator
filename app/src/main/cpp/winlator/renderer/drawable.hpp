@@ -2,7 +2,11 @@
 
 #include <mutex>
 
-#include "renderer_jni.hpp"
+#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 
 struct GLTexture {
     int id;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <renderer_jni.hpp>
+#include <vulkan/vulkan.h>
 
 struct VulkanTable {
     PFN_vkGetFenceFdKHR GetFenceFdKHR;

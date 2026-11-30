@@ -31,6 +31,9 @@ add_library(winlator SHARED
         winlator/renderer/xform.cpp
         winlator/renderer/view_transformation.cpp
         winlator/renderer/displayx.cpp
+        winlator/renderer/displayx_swapchain.cpp
+        winlator/renderer/displayx_present_queue.cpp
+        winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
 )
 
