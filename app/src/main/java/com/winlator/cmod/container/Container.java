@@ -13,6 +13,7 @@ import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.core.WineThemeManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
+import com.winlator.cmod.inputcontrols.ExternalControllerHandler;
 import com.winlator.cmod.winhandler.WinHandler;
 import com.winlator.cmod.xenvironment.ImageFs;
 
@@ -70,7 +71,7 @@ public class Container {
     private File rootDir;
     private JSONObject extraData;
     private String midiSoundFont = "";
-    private int inputType = WinHandler.DEFAULT_INPUT_TYPE;
+    private int inputType = ExternalControllerHandler.DEFAULT_INPUT_TYPE;
     private String lc_all = "";
     private int primaryController = 1;
     private String controllerMapping = new String(new char[XrControllerMapping.values().length]);

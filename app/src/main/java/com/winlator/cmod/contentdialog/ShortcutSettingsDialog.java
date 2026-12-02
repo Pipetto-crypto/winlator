@@ -42,6 +42,7 @@ import com.winlator.cmod.fexcore.FEXCoreManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.fexcore.FEXCorePresetManager;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
+import com.winlator.cmod.inputcontrols.ExternalControllerHandler;
 import com.winlator.cmod.inputcontrols.InputControlsManager;
 import com.winlator.cmod.midi.MidiManager;
 import com.winlator.cmod.widget.CPUListView;
@@ -270,8 +271,8 @@ public class ShortcutSettingsDialog extends ContentDialog {
         int inputType = Integer.parseInt(shortcut.getExtra("inputType", String.valueOf(shortcut.container.getInputType())));
 
 
-        cbEnableXInput.setChecked((inputType & WinHandler.FLAG_INPUT_TYPE_XINPUT) == WinHandler.FLAG_INPUT_TYPE_XINPUT);
-        cbEnableDInput.setChecked((inputType & WinHandler.FLAG_INPUT_TYPE_DINPUT) == WinHandler.FLAG_INPUT_TYPE_DINPUT);
+        cbEnableXInput.setChecked((inputType & ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT) == ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT);
+        cbEnableDInput.setChecked((inputType & ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT) == ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT);
 
         String exclusiveXInputExtra = shortcut.getExtra("exclusiveXInput");
         boolean exclusiveXInput = exclusiveXInputExtra.isEmpty() ? shortcut.container.isExclusiveXInput() : exclusiveXInputExtra.equals("1");
@@ -437,8 +438,8 @@ public class ShortcutSettingsDialog extends ContentDialog {
             String screenSize = containerDetailFragment.getScreenSize(getContentView());
 
             int finalInputType = 0;
-            finalInputType |= cbEnableXInput.isChecked() ? WinHandler.FLAG_INPUT_TYPE_XINPUT : 0;
-            finalInputType |= cbEnableDInput.isChecked() ? WinHandler.FLAG_INPUT_TYPE_DINPUT : 0;
+            finalInputType |= cbEnableXInput.isChecked() ? ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT : 0;
+            finalInputType |= cbEnableDInput.isChecked() ? ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT : 0;
 
             shortcut.putExtra("inputType", String.valueOf(finalInputType));
 

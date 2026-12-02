@@ -43,30 +43,12 @@ public class GamepadConfiguratorDialog {
 
     private String currentProfileName;
 
-
     public GamepadConfiguratorDialog(Context context, ExternalController externalController, ContentDialog dialog) {
         this.context = context;
         this.externalController = externalController;
         this.dialog = dialog;
         this.preferences = PreferenceManager.getDefaultSharedPreferences(context);
     }
-
-//    public void show() {
-//        LayoutInflater inflater = LayoutInflater.from(context);
-//        View dialogView = inflater.inflate(R.layout.dialog_gamepad_configurator, null);
-//
-//        setupMappingSpinners(dialogView);
-//        refreshSpinners();
-//        setupProfileControls(dialogView);
-//
-//        new AlertDialog.Builder(context)
-//                .setTitle("Gamepad Configurator")
-//                .setView(dialogView)
-//                .setPositiveButton("Save", (dialog, which) -> saveMappings())
-//                .setNegativeButton("Cancel", null)
-//                .show();
-//    }
-
 
     public void setupMappingSpinners() {
         Log.d("GamepadConfiguratorDialog", "Starting setupMappingSpinners");
@@ -223,7 +205,7 @@ public class GamepadConfiguratorDialog {
 //        ((XServerDisplayActivity) context).getWinHandler().updateTriggerType(externalController.getTriggerType());
 
         Toast.makeText(context, "Mappings saved!", Toast.LENGTH_SHORT).show();
-        ((XServerDisplayActivity) context).getWinHandler().refreshControllerMappings();
+        ((XServerDisplayActivity) context).getExternalControllerHandler().refreshControllerMappings();
     }
 
 
