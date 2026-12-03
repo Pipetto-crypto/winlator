@@ -30,7 +30,6 @@ struct DisplayXSwapchain {
 class SwapchainManager {
     private:
         std::unordered_map<uint8_t, std::unique_ptr<DisplayXSwapchain>> swapchains;
-        std::mutex swapchainMutex;
         XServer *xserver;
         int epollFd;
         

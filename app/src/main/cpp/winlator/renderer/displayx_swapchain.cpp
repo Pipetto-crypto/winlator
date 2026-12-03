@@ -37,18 +37,13 @@ void SwapchainManager::createSwapchain(uint8_t id, std::shared_ptr<Window> windo
         swapchain->images[j] = std::move(drawable);
     }
     
-    {
-        std::lock_guard<std::mutex> lock(swapchainMutex);
-        swapchains[id] = std::move(swapchain);
-    }
+    swapchains[id] = std::move(swapchain);
 }
 
 void SwapchainManager::destroySwapchain(uint8_t id) {
     auto swapchain = getSwapchain(id);
     if (!swapchain)
         return;
-    
-    std::lock_guard<std::mutex> lock(swapchainMutex);
     
     if (swapchain->window) {
         auto lock = xserver->windowLock.lock();
@@ -69,8 +64,6 @@ void SwapchainManager::destroy() {
 }
 
 DisplayXSwapchain* SwapchainManager::getSwapchain(uint8_t id) {
-    std::lock_guard<std::mutex> lock(swapchainMutex);
-    
     auto it = swapchains.find(id);
     if (it == swapchains.end())
         return nullptr;
