@@ -32,11 +32,11 @@ struct Window : std::enable_shared_from_this<Window> {
     std::unique_ptr<Drawable> drawable;
     std::shared_ptr<Window> surface;
     std::shared_ptr<Cursor> cursor;
-    
+    std::shared_ptr<ASurfaceControl> control;
     
     std::unordered_map<int, std::unique_ptr<struct Drawable>> directContents;
     Drawable *externalContent;
-    ASurfaceControl *control;
+    
         
     bool hasExternalContents() {
         return externalContent != nullptr;

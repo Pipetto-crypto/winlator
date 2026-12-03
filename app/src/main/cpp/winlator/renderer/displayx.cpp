@@ -166,6 +166,7 @@ void DisplayX::networkThreadLoop() {
     int n;
     
     JNIEnv *env = xserver->getEnv();
+    ASurfaceTransaction *presentTransaction = xserver->funcTable->pfnASurfaceTransactionCreate();
        
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
         if (stopped) {
@@ -260,6 +261,8 @@ void DisplayX::networkThreadLoop() {
                             auto window = xserver->windowManager->getWindow(windowId);
                             if (!window) 
                                 continue;
+                                
+                            swapchainManager->createSwapchain(id, window, imageCount, presentMode, format, colorSpace, events[i].data.fd);   
                             
                             {
                                 auto lock = xserver->windowLock.lock();
@@ -269,11 +272,11 @@ void DisplayX::networkThreadLoop() {
                                     continue;
                                     
                                 if (presentMode == VK_PRESENT_MODE_FIFO_KHR) {  
-                                    xserver->funcTable->pfnASurfaceTransactionSetEnableBackPressure(temp, window->control, true);
+                                    xserver->funcTable->pfnASurfaceTransactionSetEnableBackPressure(temp, window->control.get(), true);
                                     presentRR = false;
                                 }
                                 else {
-                                    xserver->funcTable->pfnASurfaceTransactionSetEnableBackPressure(temp, window->control, false);
+                                    xserver->funcTable->pfnASurfaceTransactionSetEnableBackPressure(temp, window->control.get(), false);
                                     presentRR.store(defaultRR.load());
                                 }
                             
@@ -283,10 +286,7 @@ void DisplayX::networkThreadLoop() {
                                 window->parent->surface = window;
                             }
                             
-                            printf("Creating client swapchain: id %d, images %d, presentMode %d, format %d, colorSpace %d", id, imageCount, presentMode, format, colorSpace);
-                            
-                            swapchainManager->createSwapchain(id, window, imageCount, presentMode, format, colorSpace, events[i].data.fd);
-                            
+                            printf("Created client swapchain: id %d, images %d, presentMode %d, format %d, colorSpace %d", id, imageCount, presentMode, format, colorSpace);
                             break;
                         }
                         case DisplayXCodes::PRESENT:
@@ -320,18 +320,18 @@ void DisplayX::networkThreadLoop() {
                             
                             //printf("Presenting image %d, swapchain %d, presentId %d, fence %d", index, id, presentId, sync_fence);         
                             
-                            auto lock = xserver->windowLock.lock();      
-                            
                             swapchain->window->externalContent = drawable;
                             swapchain->fd = events[i].data.fd;
                             
-                            presentQueue->addRequest(drawable, swapchain, index, presentId, sync_fence, swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
+                            auto lock = xserver->windowLock.lock();     
+                             
                             if (xserver->isShowFPS) 
                                 env->CallVoidMethod(xserver->xserverDisplayActivityObj, xserver->jniTable->updateFrameRating, swapchain->window->id);
-                           
-                            if (!presentRR) 
-                                xserver->windowLock.notify();
                                 
+                            presentQueue->addRequest(drawable, swapchain, index, presentId, sync_fence, swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
+                            if (!presentRR)
+                                xserver->windowLock.notify();
+                            
                             break;
                         }    
                         case DisplayXCodes::DESTROY_SWAPCHAIN: {
@@ -388,8 +388,8 @@ void DisplayX::networkThreadLoop() {
                             if (!temp)
                                 continue;
                                 
-                            xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataSmpte2086(temp, swapchain->window->control, &smpteMetadata);
-                            xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataCta8613(temp, swapchain->window->control, &ctaMetadata);
+                            xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataSmpte2086(temp, swapchain->window->control.get(), &smpteMetadata);
+                            xserver->funcTable->pfnASurfaceTransactionSetHdrMetadataCta8613(temp, swapchain->window->control.get(), &ctaMetadata);
                             xserver->funcTable->pfnASurfaceTransactionApply(temp);
                             xserver->funcTable->pfnASurfaceTransactionDelete(temp);
                             
@@ -424,8 +424,7 @@ void DisplayX::windowThreadLoop() {
                 if (!window->control)
                     continue;
                     
-                xserver->funcTable->pfnASurfaceControlRelease(window->control);
-                window->control = nullptr;
+                window->control.reset();
             }
             
             if (xserver->cursorManager->control)
@@ -524,20 +523,20 @@ void DisplayX::windowThreadLoop() {
                 continue;
         
             if (!window->enabled) {
-                xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, presentRequest->sync_fence);
+                xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), nullptr, presentRequest->sync_fence);
             }
             else {
                 if (presentRequest->colorSpace != UINT32_MAX)
-                    xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control, colorSpaceToADataSpace(presentRequest->colorSpace));
+                    xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control.get(), colorSpaceToADataSpace(presentRequest->colorSpace));
                     
                 if (xserver->effectComposer->isSuitableForColorSwap(drawable)) {
-                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, drawable->composerTexture->dstBuffer, presentRequest->sync_fence);
+                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->composerTexture->dstBuffer, presentRequest->sync_fence);
                 }
                 else {
-                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, drawable->ahb, presentRequest->sync_fence);
+                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->ahb, presentRequest->sync_fence);
                 }
                 
-                xserver->funcTable->pfnASurfaceTransactionSetBufferTransparency(windowTransaction, window->control, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+                xserver->funcTable->pfnASurfaceTransactionSetBufferTransparency(windowTransaction, window->control.get(), ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
                 
                 if (drawable->isDisplayX) {
                     if (presentRequest->presentId == UINT64_MAX && presentRequest->presentMode != VK_PRESENT_MODE_FIFO_KHR)
@@ -655,7 +654,7 @@ void DisplayX::cursorThreadLoop() {
     
             if (cursorVisible || (cursor && cursor->visible)) {
                 if (xserver->funcTable->pfnASurfaceTransactionSetPosition) {
-                    xserver->funcTable->pfnASurfaceTransactionSetPosition(cursorTransaction, xserver->cursorManager->control, x, y);
+                    xserver->funcTable->pfnASurfaceTransactionSetPosition(cursorTransaction, xserver->cursorManager->control.get(), x, y);
                 }
                 else {
                     auto& cursorImage = (cursor != nullptr) ? cursor->image : rootCursor->image;
@@ -666,11 +665,11 @@ void DisplayX::cursorThreadLoop() {
                         .right = x + cursorImage->width,
                         .bottom = y + cursorImage->height
                     };
-                    xserver->funcTable->pfnASurfaceTransactionSetGeometry(cursorTransaction, xserver->cursorManager->control, src, dst, 0);
+                    xserver->funcTable->pfnASurfaceTransactionSetGeometry(cursorTransaction, xserver->cursorManager->control.get(), src, dst, 0);
                 }
             }
             else {
-                xserver->funcTable->pfnASurfaceTransactionSetVisibility(cursorTransaction, xserver->cursorManager->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+                xserver->funcTable->pfnASurfaceTransactionSetVisibility(cursorTransaction, xserver->cursorManager->control.get(), ASURFACE_TRANSACTION_VISIBILITY_HIDE);
             }
             
             xserver->funcTable->pfnASurfaceTransactionApply(cursorTransaction);
@@ -853,15 +852,15 @@ void DisplayX::createWindowControl(std::shared_ptr<Window>& window) {
     if (!temp)
         return;
         
-    window->control = xserver->funcTable->pfnASurfaceControlCreate(window->parent->control, "displayx");
+    window->control = std::shared_ptr<ASurfaceControl>(xserver->funcTable->pfnASurfaceControlCreate(window->parent->control.get(), "displayx"), xserver->funcTable->pfnASurfaceControlRelease);
     if (!window->control)
         return;
     
-    xserver->funcTable->pfnASurfaceTransactionSetZOrder(temp, window->control, window->z_order);
-    xserver->funcTable->pfnASurfaceTransactionSetVisibility(temp, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    xserver->funcTable->pfnASurfaceTransactionSetZOrder(temp, window->control.get(), window->z_order);
+    xserver->funcTable->pfnASurfaceTransactionSetVisibility(temp, window->control.get(), ASURFACE_TRANSACTION_VISIBILITY_HIDE);
 
     if (xserver->funcTable->pfnASurfaceTransactionSetPosition) {
-        xserver->funcTable->pfnASurfaceTransactionSetPosition(temp, window->control, window->x, window->y);
+        xserver->funcTable->pfnASurfaceTransactionSetPosition(temp, window->control.get(), window->x, window->y);
     }
     else {
         ARect src{};
@@ -871,7 +870,7 @@ void DisplayX::createWindowControl(std::shared_ptr<Window>& window) {
             .right = window->x + window->width,
             .bottom = window->y + window->height
         };
-        xserver->funcTable->pfnASurfaceTransactionSetGeometry(temp, window->control, src, dst, 0);
+        xserver->funcTable->pfnASurfaceTransactionSetGeometry(temp, window->control.get(), src, dst, 0);
     }
 
     xserver->funcTable->pfnASurfaceTransactionApply(temp);
@@ -880,14 +879,12 @@ void DisplayX::createWindowControl(std::shared_ptr<Window>& window) {
 
 void DisplayX::destroyWindowHierarchy(std::vector<std::shared_ptr<Window>> hierarchy) {
     for (const auto& window : hierarchy) {
-        auto lock = xserver->windowLock.lock();
-    
         if (!window || !window->control)
             return;
-            
+        
+        auto lock = xserver->windowLock.lock();         
         presentQueue->removeRequest(window.get());    
-        xserver->funcTable->pfnASurfaceControlRelease(window->control);
-        window->control = nullptr;
+        window->control.reset();
     }
 }
 
@@ -895,7 +892,7 @@ void DisplayX::mapWindow(Window *window) {
     if (!window || !window->control) 
         return;
     
-    xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control.get(), ASURFACE_TRANSACTION_VISIBILITY_SHOW);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
@@ -903,8 +900,8 @@ void DisplayX::unmapWindow(Window *window) {
     if (!window || !window->control) 
         return;
     
-    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
-    xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), nullptr, -1);
+    xserver->funcTable->pfnASurfaceTransactionSetVisibility(windowTransaction, window->control.get(), ASURFACE_TRANSACTION_VISIBILITY_HIDE);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
@@ -913,10 +910,10 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
         return;
     
     if (resized)
-        xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
+        xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), nullptr, -1);
     
     if (xserver->funcTable->pfnASurfaceTransactionSetPosition) {
-        xserver->funcTable->pfnASurfaceTransactionSetPosition(windowTransaction, window->control, window->x, window->y);
+        xserver->funcTable->pfnASurfaceTransactionSetPosition(windowTransaction, window->control.get(), window->x, window->y);
     }
     else {
         ARect src{};
@@ -926,7 +923,7 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
             .right = window->x + window->width,
             .bottom = window->y + window->height
         };
-        xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, window->control, src, dst, 0);
+        xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, window->control.get(), src, dst, 0);
     }
     
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
@@ -936,7 +933,7 @@ void DisplayX::changeZOrder(Window *window) {
     if (!window || !window->control)
         return;
         
-    xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, window->control, window->z_order);
+    xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, window->control.get(), window->z_order);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
@@ -944,7 +941,7 @@ void DisplayX::updateCursor(Cursor *cursor) {
     if (!cursor || !xserver->cursorManager->control)
         return;
         
-    xserver->funcTable->pfnASurfaceTransactionSetBuffer(cursorTransaction, xserver->cursorManager->control, cursor && (cursor->visible && cursorVisible) ? cursor->image->ahb : nullptr, -1);
+    xserver->funcTable->pfnASurfaceTransactionSetBuffer(cursorTransaction, xserver->cursorManager->control.get(), cursor && (cursor->visible && cursorVisible) ? cursor->image->ahb : nullptr, -1);
     xserver->funcTable->pfnASurfaceTransactionApply(cursorTransaction);
 }
 
@@ -955,7 +952,7 @@ void DisplayX::createRootCursorControl() {
     if (!rootCursor || !rootWindow || !rootWindow->control) 
         return;
     
-    xserver->cursorManager->control = xserver->funcTable->pfnASurfaceControlCreate(rootWindow->control, "displayx");
+    xserver->cursorManager->control = std::shared_ptr<ASurfaceControl>(xserver->funcTable->pfnASurfaceControlCreate(rootWindow->control.get(), "displayx"), xserver->funcTable->pfnASurfaceControlRelease);
 }
 
 void DisplayX::showCursor() {
@@ -969,9 +966,9 @@ void DisplayX::showCursor() {
     if (!temp)  
         return;
     
-    xserver->funcTable->pfnASurfaceTransactionSetBuffer(temp, xserver->cursorManager->control, rootCursor->image->ahb, -1);
-    xserver->funcTable->pfnASurfaceTransactionSetVisibility(temp, xserver->cursorManager->control, cursorVisible ? ASURFACE_TRANSACTION_VISIBILITY_SHOW : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
-    xserver->funcTable->pfnASurfaceTransactionSetZOrder(temp, xserver->cursorManager->control, INT32_MAX);
+    xserver->funcTable->pfnASurfaceTransactionSetBuffer(temp, xserver->cursorManager->control.get(), rootCursor->image->ahb, -1);
+    xserver->funcTable->pfnASurfaceTransactionSetVisibility(temp, xserver->cursorManager->control.get(), cursorVisible ? ASURFACE_TRANSACTION_VISIBILITY_SHOW : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    xserver->funcTable->pfnASurfaceTransactionSetZOrder(temp, xserver->cursorManager->control.get(), INT32_MAX);
     xserver->funcTable->pfnASurfaceTransactionApply(temp);
     xserver->funcTable->pfnASurfaceTransactionDelete(temp);
 }
@@ -983,10 +980,10 @@ void DisplayX::reparentWindow(Window *window, Window *parent) {
     if (!parent || !parent->control)
         return;
         
-    xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, window->control, parent->control);
+    xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, window->control.get(), parent->control.get());
     
     if (xserver->funcTable->pfnASurfaceTransactionSetPosition) {
-        xserver->funcTable->pfnASurfaceTransactionSetPosition(windowTransaction, window->control, window->x, window->y);
+        xserver->funcTable->pfnASurfaceTransactionSetPosition(windowTransaction, window->control.get(), window->x, window->y);
     }
     else {
         ARect src{};
@@ -996,7 +993,7 @@ void DisplayX::reparentWindow(Window *window, Window *parent) {
             .right = window->x + window->width,
             .bottom = window->y + window->height
         };
-        xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, window->control, src, dst, 0);
+        xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, window->control.get(), src, dst, 0);
     }
     
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
@@ -1015,7 +1012,7 @@ void DisplayX::createRootWindowControl() {
     if (!rootWindow) 
         return;
     
-    rootWindow->control = xserver->funcTable->pfnASurfaceControlCreateFromWindow(this->native_window, "displayx");
+    rootWindow->control = std::shared_ptr<ASurfaceControl>(xserver->funcTable->pfnASurfaceControlCreateFromWindow(this->native_window, "displayx"), xserver->funcTable->pfnASurfaceControlRelease);
     
     if (!xserver->cursorManager->control)
         createRootCursorControl();
@@ -1026,9 +1023,7 @@ void DisplayX::destroyRootWindowControl() {
     if (!rootWindow || !rootWindow->control)
         return;
 
-    xserver->funcTable->pfnASurfaceControlRelease(rootWindow->control);
-    rootWindow->control = nullptr;
-    
+    rootWindow->control.reset();
     this->native_window = nullptr;
 }
 
@@ -1036,8 +1031,7 @@ void DisplayX::destroyRootCursorControl() {
     if (!xserver->cursorManager->control)
         return;
     
-    xserver->funcTable->pfnASurfaceControlRelease(xserver->cursorManager->control);
-    xserver->cursorManager->control = nullptr;
+    xserver->cursorManager->control.reset();
 }
 
 void DisplayX::resizeRootWindow() {
@@ -1073,9 +1067,9 @@ void DisplayX::resizeRootWindow() {
         dst.bottom = viewTransformation.viewOffsetY + viewTransformation.viewHeight;
     }
     
-    xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, rootWindow->control, src, dst, 0);
-    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, rootWindow->control, rootWindow->drawable->ahb, -1);
-    xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, rootWindow->control, rootWindow->z_order);
+    xserver->funcTable->pfnASurfaceTransactionSetGeometry(windowTransaction, rootWindow->control.get(), src, dst, 0);
+    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, rootWindow->control.get(), rootWindow->drawable->ahb, -1);
+    xserver->funcTable->pfnASurfaceTransactionSetZOrder(windowTransaction, rootWindow->control.get(), rootWindow->z_order);
     xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);
 }
 
@@ -1094,11 +1088,11 @@ void DisplayX::restoreControlState() {
         if (!window->control || !window->parent->control)
             continue;
         
-        xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, window->control, window->parent->control);
+        xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, window->control.get(), window->parent->control.get());
     }
     
     if (xserver->cursorManager->control && rootWindow->control) {
-        xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, xserver->cursorManager->control, rootWindow->control);
+        xserver->funcTable->pfnASurfaceTransactionReparent(windowTransaction, xserver->cursorManager->control.get(), rootWindow->control.get());
         cursorUpdate = true;
     }
     
@@ -1154,7 +1148,7 @@ void DisplayX::toggleFullscreen() {
         dst.bottom = viewTransformation.viewOffsetY + viewTransformation.viewHeight;
     }
     
-    xserver->funcTable->pfnASurfaceTransactionSetGeometry(temp, rootWindow->control, src, dst, 0);
+    xserver->funcTable->pfnASurfaceTransactionSetGeometry(temp, rootWindow->control.get(), src, dst, 0);
     xserver->funcTable->pfnASurfaceTransactionApply(temp);
     xserver->funcTable->pfnASurfaceTransactionDelete(temp);
 }

@@ -6,6 +6,7 @@
 
 #include "window.hpp"
 #include "drawable.hpp"
+#include "func_table.hpp"
 
 struct Cursor {
     int id;
@@ -40,7 +41,7 @@ class CursorManager {
         XServer *xserver;
         
     public: 
-        ASurfaceControl *control;
+        std::shared_ptr<ASurfaceControl> control;
         std::unique_ptr<Pointer> pointer;
         
         void createCursor(JNIEnv *, jobject);
