@@ -35,6 +35,7 @@ add_library(winlator SHARED
         winlator/renderer/displayx_present_queue.cpp
         winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
+        winlator/renderer/effectcomposer/effect_composer_pool.cpp
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)
