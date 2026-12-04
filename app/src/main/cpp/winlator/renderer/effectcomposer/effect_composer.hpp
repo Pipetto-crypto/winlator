@@ -14,8 +14,10 @@
 class EffectComposer {
     private:
         struct PushConstants {
-            int width;
-            int height;
+            int srcWidth;
+            int srcHeight;
+            int dstWidth;
+            int dstHeight;
         };
         
         VkInstance instance;

@@ -705,8 +705,10 @@ void EffectComposer::swapColors(Drawable *drawable) {
     }
     
     PushConstants constants{};
-    constants.width = drawable->width;
-    constants.height = drawable->height;
+    constants.srcWidth = drawable->width;
+    constants.srcHeight = drawable->height;
+    constants.dstWidth = drawable->width;
+    constants.dstHeight = drawable->height;
     
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &drawable->composerTexture->vkDescriptorSet, 0, nullptr);
