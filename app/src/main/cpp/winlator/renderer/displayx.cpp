@@ -826,8 +826,7 @@ void DisplayX::requestWindowUpdate(Window *window) {
     
     auto drawable = window->drawable.get();
     
-    if (xserver->effectComposer->isSuitableForColorSwap(drawable))
-        xserver->effectComposer->apply(drawable);
+    xserver->effectComposer->apply(drawable);
     
     presentQueue->addRequest(window, window->hasExternalContents() ? window->externalContent : drawable);
     if (!presentRR)

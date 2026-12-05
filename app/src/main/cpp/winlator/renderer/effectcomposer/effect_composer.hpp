@@ -3,11 +3,13 @@
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
+#include <memory>
 
 #include <android/log.h>
 #include <android/hardware_buffer.h>
 
 #include "drawable.hpp"
+#include "effect.hpp"
 #include "effect_composer_pool.hpp"
 #include "vulkan.hpp"
 
@@ -15,40 +17,30 @@ class XServer;
 
 class EffectComposer {
     private:
-        struct PushConstants {
-            int srcWidth;
-            int srcHeight;
-            int dstWidth;
-            int dstHeight;
-        };
-        
         XServer *xserver;
         
         VkInstance instance;
         VkPhysicalDevice physicalDevice;
-        VkDevice device;
         VkQueue queue;
         VkFence fence;
         VkCommandPool commandPool;
         VkCommandBuffer commandBuffer;
-        VkDescriptorSetLayout descriptorSetLayout;
-        VkPipelineLayout pipelineLayout;
-        DescriptorPoolBuffer poolsBuffer;
-        VkPipeline colorSwapPipeline;
         VulkanTable dispatchTable;
+        DescriptorPoolBuffer poolsBuffer;
         
-        bool colorSwapEnabled = false;
+        std::vector<std::unique_ptr<Effect>> effects;
+        
         bool initialized = false;
-        
         std::atomic_bool isOperationPending = false;
         
         VkResult createInstance();
         VkResult pickPhysicalDevice();
         VkResult createDevice();
-        VkResult createPipelines();
-        void swapColors(Drawable *drawable);
         
   public:      
+        VkDevice device;
+        VkDescriptorSetLayout descriptorSetLayout;
+        
         VkResult createComposerTexture(Drawable *);
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
         void apply(Drawable *);

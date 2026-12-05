@@ -53,6 +53,7 @@ add_library(winlator SHARED
         winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
         winlator/renderer/effectcomposer/effect_composer_pool.cpp
+        winlator/renderer/effectcomposer/color_swap_effect.cpp
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)

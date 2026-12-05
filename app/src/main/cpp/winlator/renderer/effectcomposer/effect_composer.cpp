@@ -2,7 +2,7 @@
 
 #include "xserver.hpp"
 
-#include "color_swap_spv.h"
+#include "color_swap_effect.hpp"
 
 #define LOG_TAG "EffectComposer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
@@ -210,39 +210,6 @@ VkResult EffectComposer::createDevice() {
         return result;
     }
     
-    return VK_SUCCESS;
-}
-
-VkResult EffectComposer::createPipelines() {
-    VkShaderModule colorSwapModule;
-    VkResult result;
-    
-    VkShaderModuleCreateInfo colorSwapShaderInfo = {
-        .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .codeSize = color_swap_spv_len,
-        .pCode = (const uint32_t *)color_swap_spv
-    };
-    
-    result = vkCreateShaderModule(device, &colorSwapShaderInfo, nullptr, &colorSwapModule);
-    if (result != VK_SUCCESS) {
-        printf("Failed to create shader module, result %d", result);
-        return result;
-    }
-    
-    VkPipelineShaderStageCreateInfo shaderStageInfos[] = {
-        {
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-            .pNext = nullptr,
-            .flags = 0,
-            .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-            .module = colorSwapModule,
-            .pName = "main",
-            .pSpecializationInfo = nullptr
-        }
-    }; 
-    
     VkDescriptorSetLayoutBinding bindings[] = {
         {
             .binding = 0,
@@ -274,51 +241,6 @@ VkResult EffectComposer::createPipelines() {
         return result;
     }
     
-    VkPushConstantRange pushConstants = {
-        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
-        .offset = 0,
-        .size = sizeof(struct PushConstants)
-    };
-
-    VkPipelineLayoutCreateInfo layoutCreateInfo = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .setLayoutCount = 1,
-        .pSetLayouts = &descriptorSetLayout,
-        .pushConstantRangeCount = 1,
-        .pPushConstantRanges = &pushConstants
-    };
-
-    result = vkCreatePipelineLayout(device, &layoutCreateInfo, nullptr, &pipelineLayout);
-    if (result != VK_SUCCESS) {
-        printf("Failed to create pipeline layout, result %d", result);
-        return result;
-    }
-    
-    VkComputePipelineCreateInfo pipelineCreateInfos[] = {
-        {
-            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-            .pNext = nullptr,
-            .flags = 0,
-            .stage = shaderStageInfos[0],
-            .layout = pipelineLayout,
-            .basePipelineHandle = VK_NULL_HANDLE,
-            .basePipelineIndex = -1
-        }
-    };
-    
-    VkPipeline pipelines[1];
-
-    result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, pipelineCreateInfos, nullptr, pipelines);
-    if (result != VK_SUCCESS) {
-        printf("Failed to create compute pipelines, result %d", result);
-        return result;
-    }
-
-    colorSwapPipeline = pipelines[0];
-
-    vkDestroyShaderModule(device, colorSwapModule, nullptr);
     return VK_SUCCESS;
 }
 
@@ -638,80 +560,13 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
         AHardwareBuffer_release(composerTexture->dstBuffer);
 }    
 
-void EffectComposer::swapColors(Drawable *drawable) {
-    VkImageSubresourceRange subresourceRange = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .baseMipLevel = 0,
-        .levelCount = 1,
-        .baseArrayLayer = 0,
-        .layerCount = 1
-    };
-    
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, colorSwapPipeline);
-      
-    if (drawable->composerTexture->srcPipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(drawable->composerTexture->srcAccessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        drawable->composerTexture->srcImageLayout != VK_IMAGE_LAYOUT_GENERAL) {
-            
-        VkImageMemoryBarrier initialImageBarrier{};
-        initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = drawable->composerTexture->srcAccessFlags;
-        initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout =  drawable->composerTexture->srcImageLayout;
-        initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = drawable->composerTexture->srcImage;
-        initialImageBarrier.subresourceRange = subresourceRange;
-        
-        vkCmdPipelineBarrier(commandBuffer, drawable->composerTexture->srcPipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
-            
-        drawable->composerTexture->srcImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        drawable->composerTexture->srcPipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        drawable->composerTexture->srcAccessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
-    }
-    
-          
-    if (drawable->composerTexture->dstPipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(drawable->composerTexture->dstAccessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        drawable->composerTexture->dstImageLayout != VK_IMAGE_LAYOUT_GENERAL) {
-            
-        VkImageMemoryBarrier initialImageBarrier{};
-        initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = drawable->composerTexture->dstAccessFlags;
-        initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout = drawable->composerTexture->dstImageLayout;
-        initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = drawable->composerTexture->dstImage;
-        initialImageBarrier.subresourceRange = subresourceRange;
-        
-        vkCmdPipelineBarrier(commandBuffer, drawable->composerTexture->dstPipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
-            
-        drawable->composerTexture->dstImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        drawable->composerTexture->dstPipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        drawable->composerTexture->dstAccessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
-    }
-    
-    PushConstants constants{};
-    constants.srcWidth = drawable->width;
-    constants.srcHeight = drawable->height;
-    constants.dstWidth = drawable->width;
-    constants.dstHeight = drawable->height;
-    
-    vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
-    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &drawable->composerTexture->vkDescriptorSet, 0, nullptr);
-    vkCmdDispatch(commandBuffer, (drawable->width + 15) / 16, (drawable->height + 15) / 16, 1);
-}
-
 void EffectComposer::apply(Drawable *drawable) {
     isOperationPending = true;
     
+    bool isColorSwap = isSuitableForColorSwap(drawable);
+    if (!isColorSwap)
+        return;
+        
     if (!drawable->composerTexture) {
         VkResult result = createComposerTexture(drawable);
         if (result != VK_SUCCESS) {
@@ -747,9 +602,8 @@ void EffectComposer::apply(Drawable *drawable) {
     
     vkBeginCommandBuffer(commandBuffer, &beginInfo);
     
-    if (isSuitableForColorSwap(drawable)) {
-        swapColors(drawable);
-    }    
+    auto& colorSwapEffect = effects.front();
+    colorSwapEffect->apply(commandBuffer, drawable);
     
     vkEndCommandBuffer(commandBuffer);
     
@@ -792,11 +646,14 @@ EffectComposer::EffectComposer(XServer *xserver) {
         return;
     }
     
-    result = createPipelines();
+    std::unique_ptr<Effect> colorSwapEffect = std::make_unique<ColorSwapEffect>(this);
+    result = colorSwapEffect->create();
     if (result != VK_SUCCESS) {
         printf("Failed to create pipelines, result %d", result);
         return;
     }
+    
+    effects.push_back(std::move(colorSwapEffect));
     
     initialized = true;
 }
