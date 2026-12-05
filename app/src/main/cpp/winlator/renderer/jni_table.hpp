@@ -12,6 +12,7 @@ struct JNITable {
     jclass xserverClass;
     jmethodID getDisplayDriver;
     jmethodID getRefreshRate;
+    jmethodID getSurfaceFormat;
     jfieldID windowManager;
     
     jfieldID inputDeviceManager;
@@ -72,6 +73,7 @@ struct JNITable {
         jclass xserverDisplayActivityClass = env->FindClass("com/winlator/cmod/XServerDisplayActivity");
             
         LOAD_METHOD_ID(getDisplayDriver, env, xServerClass, "getDisplayDriver", "()Ljava/lang/String;");
+        LOAD_METHOD_ID(getSurfaceFormat, env, xServerClass, "getSurfaceFormat", "()I");
             
         LOAD_FIELD_ID(inputDeviceManager, env, xServerClass, "inputDeviceManager", "Lcom/winlator/cmod/xserver/InputDeviceManager;");
         LOAD_METHOD_ID(getPointWindow, env, inputDeviceManagerClass, "getPointWindow", "()Lcom/winlator/cmod/xserver/Window;");

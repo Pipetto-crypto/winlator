@@ -11,6 +11,8 @@
 #include "effect_composer_pool.hpp"
 #include "vulkan.hpp"
 
+class XServer;
+
 class EffectComposer {
     private:
         struct PushConstants {
@@ -19,6 +21,8 @@ class EffectComposer {
             int dstWidth;
             int dstHeight;
         };
+        
+        XServer *xserver;
         
         VkInstance instance;
         VkPhysicalDevice physicalDevice;
@@ -48,11 +52,8 @@ class EffectComposer {
         VkResult createComposerTexture(Drawable *);
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
         void apply(Drawable *);
-        void setColorSwapEnabled(bool);
-        bool isColorSwapEnabled();
-        bool isEnabled();
         bool isSuitableForColorSwap(Drawable *);
         bool isPending();
         
-        EffectComposer();
+        EffectComposer(XServer *xserver);
 };

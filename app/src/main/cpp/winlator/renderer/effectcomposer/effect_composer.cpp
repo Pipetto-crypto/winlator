@@ -1,5 +1,7 @@
 #include "effect_composer.hpp"
 
+#include "xserver.hpp"
+
 #include "color_swap_spv.h"
 
 #define LOG_TAG "EffectComposer"
@@ -48,20 +50,12 @@ static bool areLayersPresent() {
     return true;
 }
 
-void EffectComposer::setColorSwapEnabled(bool enabled) {
-    colorSwapEnabled = enabled;
-}
-
-bool EffectComposer::isEnabled() {
-    return initialized;
-}
-
-bool EffectComposer::isColorSwapEnabled() {
-    return isEnabled() && colorSwapEnabled;
-}
-
 bool EffectComposer::isSuitableForColorSwap(Drawable *drawable) {
-    return isColorSwapEnabled() && !drawable->isDirectContent && !drawable->isDisplayX;
+    if (!initialized)
+        return false;
+        
+    return (xserver->isDisplayX() && xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
+           (!xserver->isDisplayX() && xserver->surfaceFormat != drawable->format);
 }
 
 bool EffectComposer::isPending() {
@@ -775,7 +769,9 @@ void EffectComposer::apply(Drawable *drawable) {
     isOperationPending = false;
 }
 
-EffectComposer::EffectComposer() {
+EffectComposer::EffectComposer(XServer *xserver) {
+    this->xserver = xserver;
+    
     VkResult result;
     
     result = createInstance();

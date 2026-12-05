@@ -46,6 +46,7 @@ class XServer {
         std::string displayDriver;
         float refreshRate;
         bool isShowFPS;
+        int surfaceFormat;
         
         JNITable *jniTable = nullptr;
         FuncTable *funcTable = nullptr;

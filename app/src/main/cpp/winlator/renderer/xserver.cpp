@@ -56,6 +56,8 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     jobject windowManagerObj = env->GetObjectField(xServer, jniTable->windowManager);
     jobject inputDeviceManagerObj = env->GetObjectField(xServer, jniTable->inputDeviceManager);
     jobject rootWindowObj = env->GetObjectField(windowManagerObj, jniTable->rootWindow);
+    
+    this->surfaceFormat = env->CallIntMethod(xServer, jniTable->getSurfaceFormat);
             
     jstring displayDriver = (jstring)env->CallObjectMethod(xServer, jniTable->getDisplayDriver);
     const char *p = env->GetStringUTFChars(displayDriver, nullptr);
@@ -72,9 +74,7 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     windowManager = new WindowManager(this, env, rootWindowObj);
     cursorManager = new CursorManager(this, env, context);
             
-    effectComposer = new EffectComposer();
-    if (isDisplayX() && windowManager->getRootWindow()->drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
-        effectComposer->setColorSwapEnabled(true);
+    effectComposer = new EffectComposer(this);
             
     if (isDisplayX())
         displayX = new DisplayX(this);
