@@ -719,8 +719,9 @@ public class ControlElement {
                         if (Math.abs(value) > TRACKPAD_ACCELERATION_THRESHOLD) value *= STICK_SENSITIVITY;
                         interpolator.set(0.075f, 0.95f, 0.45f, 0.95f);
                         float interpolatedValue = interpolator.getInterpolation(Math.min(1.0f, Math.abs(value / TRACKPAD_MAX_SPEED)));
-                        inputControlsView.handleInputEvent(binding, true, Mathf.clamp(interpolatedValue * Mathf.sign(value), -1, 1));
-                        this.states[i] = true;
+                        float axisValue = Mathf.clamp(interpolatedValue * Mathf.sign(value), -1, 1);
+                        inputControlsView.handleInputEvent(binding, axisValue != 0, axisValue);
+                        this.states[i] = axisValue != 0;
                     }
                     else {
                         if (Math.abs(value) > TouchpadView.CURSOR_ACCELERATION_THRESHOLD) value *= TouchpadView.CURSOR_ACCELERATION;
