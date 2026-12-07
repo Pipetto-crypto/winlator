@@ -328,7 +328,7 @@ void DisplayX::networkThreadLoop() {
                             if (xserver->isShowFPS) 
                                 env->CallVoidMethod(xserver->xserverDisplayActivityObj, xserver->jniTable->updateFrameRating, swapchain->window->id);
                                 
-                            presentQueue->addRequest(drawable, swapchain, index, presentId, sync_fence, swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
+                            presentQueue->addRequest(drawable, nullptr, swapchain, index, presentId, sync_fence, swapchain->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? true : false);
                             if (!presentRR)
                                 xserver->windowLock.notify();
                             
@@ -529,8 +529,8 @@ void DisplayX::windowThreadLoop() {
                 if (presentRequest->colorSpace != UINT32_MAX)
                     xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control.get(), colorSpaceToADataSpace(presentRequest->colorSpace));
                     
-                if (xserver->effectComposer->isSuitableForColorSwap(drawable)) {
-                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->composerTexture->dstBuffer, presentRequest->sync_fence);
+                if (presentRequest->effect) {
+                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), presentRequest->effect->buffer, presentRequest->sync_fence);
                 }
                 else {
                     xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->ahb, presentRequest->sync_fence);
@@ -825,10 +825,9 @@ void DisplayX::requestWindowUpdate(Window *window) {
         return;
     
     auto drawable = window->drawable.get();
+    auto effect = xserver->effectComposer->apply(drawable);
     
-    xserver->effectComposer->apply(drawable);
-    
-    presentQueue->addRequest(window, window->hasExternalContents() ? window->externalContent : drawable);
+    presentQueue->addRequest(window, effect, window->hasExternalContents() ? window->externalContent : drawable);
     if (!presentRR)
         xserver->windowLock.notify();
 }

@@ -84,7 +84,7 @@ VkResult ColorSwapEffect::create() {
     return VK_SUCCESS;
 }
 
-void ColorSwapEffect::apply(VkCommandBuffer commandBuffer, Drawable *drawable) {
+void ColorSwapEffect::apply(VkCommandBuffer commandBuffer, VulkanTexture *srcTexture, VulkanTexture *dstTexture, VkDescriptorSet descriptorSet) {
     VkImageSubresourceRange subresourceRange = {
         .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
         .baseMipLevel = 0,
@@ -95,63 +95,63 @@ void ColorSwapEffect::apply(VkCommandBuffer commandBuffer, Drawable *drawable) {
     
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     
-    if (drawable->composerTexture->srcPipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(drawable->composerTexture->srcAccessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        drawable->composerTexture->srcImageLayout != VK_IMAGE_LAYOUT_GENERAL) {
+    if (srcTexture->pipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
+        !(srcTexture->accessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
+        srcTexture->imageLayout != VK_IMAGE_LAYOUT_GENERAL) {
             
         VkImageMemoryBarrier initialImageBarrier{};
         initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = drawable->composerTexture->srcAccessFlags;
+        initialImageBarrier.srcAccessMask = srcTexture->accessFlags;
         initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout =  drawable->composerTexture->srcImageLayout;
+        initialImageBarrier.oldLayout =  srcTexture->imageLayout;
         initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
         initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = drawable->composerTexture->srcImage;
+        initialImageBarrier.image = srcTexture->image;
         initialImageBarrier.subresourceRange = subresourceRange;
         
-        vkCmdPipelineBarrier(commandBuffer, drawable->composerTexture->srcPipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        vkCmdPipelineBarrier(commandBuffer, srcTexture->pipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
             
-        drawable->composerTexture->srcImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        drawable->composerTexture->srcPipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        drawable->composerTexture->srcAccessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
+        srcTexture->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        srcTexture->pipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        srcTexture->accessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
     }
     
-    if (drawable->composerTexture->dstPipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(drawable->composerTexture->dstAccessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        drawable->composerTexture->dstImageLayout != VK_IMAGE_LAYOUT_GENERAL) {
+    if (dstTexture->pipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
+        !(dstTexture->accessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
+        dstTexture->imageLayout != VK_IMAGE_LAYOUT_GENERAL) {
             
         VkImageMemoryBarrier initialImageBarrier{};
         initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = drawable->composerTexture->dstAccessFlags;
+        initialImageBarrier.srcAccessMask = dstTexture->accessFlags;
         initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout = drawable->composerTexture->dstImageLayout;
+        initialImageBarrier.oldLayout = dstTexture->imageLayout;
         initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
         initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = drawable->composerTexture->dstImage;
+        initialImageBarrier.image = dstTexture->image;
         initialImageBarrier.subresourceRange = subresourceRange;
         
-        vkCmdPipelineBarrier(commandBuffer, drawable->composerTexture->dstPipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        vkCmdPipelineBarrier(commandBuffer, dstTexture->pipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
             
-        drawable->composerTexture->dstImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        drawable->composerTexture->dstPipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        drawable->composerTexture->dstAccessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
+        dstTexture->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        dstTexture->pipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        dstTexture->accessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
     }
     
     Constants constants{};
-    constants.srcWidth = drawable->width;
-    constants.srcHeight = drawable->height;
-    constants.dstWidth = drawable->width;
-    constants.dstHeight = drawable->height;
+    constants.srcWidth = srcTexture->width;
+    constants.srcHeight = srcTexture->height;
+    constants.dstWidth = dstTexture->width;
+    constants.dstHeight = dstTexture->height;
     
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
-    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &drawable->composerTexture->vkDescriptorSet, 0, nullptr);
-    vkCmdDispatch(commandBuffer, (drawable->width + 15) / 16, (drawable->height + 15) / 16, 1);
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+    vkCmdDispatch(commandBuffer, (srcTexture->width + 15) / 16, (srcTexture->height + 15) / 16, 1);
 }
 
 ColorSwapEffect::~ColorSwapEffect() {

@@ -40,9 +40,10 @@ void PresentQueue::pushInternal(std::unique_ptr<PresentRequest> request, bool si
     queue.push_back(std::move(request));
 }
 
-void PresentQueue::addRequest(Drawable *drawable, DisplayXSwapchain *swapchain, uint32_t index, uint64_t presentId, int syncFence, bool singleElement) {
+void PresentQueue::addRequest(Drawable *drawable, VulkanTexture *effect, DisplayXSwapchain *swapchain, uint32_t index, uint64_t presentId, int syncFence, bool singleElement) {
     auto presentRequest = std::make_unique<PresentRequest>();
     presentRequest->drawable = drawable;
+    presentRequest->effect = effect;
     presentRequest->sync_fence = syncFence;
     presentRequest->presentId = presentId;
     presentRequest->index = index;
@@ -55,9 +56,10 @@ void PresentQueue::addRequest(Drawable *drawable, DisplayXSwapchain *swapchain, 
     pushInternal(std::move(presentRequest), singleElement);
 }
 
-void PresentQueue::addRequest(Window *window, Drawable *drawable) {
+void PresentQueue::addRequest(Window *window, VulkanTexture *effect, Drawable *drawable) {
     auto presentRequest = std::make_unique<PresentRequest>();
     presentRequest->drawable = drawable;
+    presentRequest->effect = effect;
     presentRequest->sync_fence = -1;
     presentRequest->presentId = UINT64_MAX;
     presentRequest->clientFd = -1;

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <mutex>
+#include <vector>
+#include <array>
 
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
@@ -15,24 +17,25 @@ struct GLTexture {
     bool sizeChanged;
 };
 
+struct VulkanTexture {
+    int width;
+    int height;
+    AHardwareBuffer *buffer;
+    VkImage image;
+    VkImageView imageView;
+    VkDeviceMemory memory;
+    VkSampler sampler;
+    VkImageLayout imageLayout;
+    VkPipelineStageFlagBits pipelineStage;
+    VkAccessFlagBits accessFlags;
+};
+
 struct ComposerTexture {
     bool sizeChanged;
-    AHardwareBuffer *srcBuffer;
-    VkImage srcImage;
-    VkImageView srcImageView;
-    VkDeviceMemory srcMemory;
-    VkSampler srcSampler;
-    AHardwareBuffer *dstBuffer;
-    VkImage dstImage;
-    VkImageView dstImageView;
-    VkDeviceMemory dstMemory;
-    VkImageLayout srcImageLayout;
-    VkPipelineStageFlagBits srcPipelineStage;
-    VkAccessFlagBits srcAccessFlags;
-    VkImageLayout dstImageLayout;
-    VkPipelineStageFlagBits dstPipelineStage;
-    VkAccessFlagBits dstAccessFlags;
-    VkDescriptorSet vkDescriptorSet;
+    std::unique_ptr<VulkanTexture> base;
+    std::array<std::unique_ptr<VulkanTexture>, 2> staging;
+    std::array<VkDescriptorSet, 3> descriptorSets;
+    std::array<std::pair<VulkanTexture *, VulkanTexture *>, 3> pairings;
 };
 
 struct Drawable { 

@@ -17,7 +17,7 @@ class ColorSwapEffect : public Effect {
     
     public:
         VkResult create() override;
-        void apply(VkCommandBuffer commandBuffer, Drawable *drawable) override;
+        void apply(VkCommandBuffer, VulkanTexture *, VulkanTexture *, VkDescriptorSet) override;
         Constants constants;
         
         ColorSwapEffect(EffectComposer *effectComposer) {

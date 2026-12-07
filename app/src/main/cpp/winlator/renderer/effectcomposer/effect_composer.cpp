@@ -258,6 +258,301 @@ static uint32_t pick_memory_index(VkPhysicalDevice physicalDevice, uint32_t memo
     return UINT32_MAX;
 }
 
+std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuffer *buffer, int width, int height, bool inputOutput) {
+    VkResult result;
+    
+    VkComponentMapping componentsMapping{
+        VK_COMPONENT_SWIZZLE_IDENTITY,
+        VK_COMPONENT_SWIZZLE_IDENTITY,
+        VK_COMPONENT_SWIZZLE_IDENTITY,
+        VK_COMPONENT_SWIZZLE_IDENTITY
+    };
+
+    VkImageSubresourceRange subresourceRange{
+        VK_IMAGE_ASPECT_COLOR_BIT,
+        0,
+        1,
+        0,
+        1
+    };
+    
+    std::unique_ptr<VulkanTexture> texture = std::make_unique<VulkanTexture>();
+    texture->buffer = buffer;
+    texture->width = width;
+    texture->height = height;
+    
+    VkAndroidHardwareBufferFormatPropertiesANDROID formatProps{};
+    formatProps.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
+
+    VkAndroidHardwareBufferPropertiesANDROID ahbProps{};
+    ahbProps.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
+    ahbProps.pNext = &formatProps;
+
+    result = vkGetAndroidHardwareBufferPropertiesANDROID(device, texture->buffer, &ahbProps);
+    if (result != VK_SUCCESS) {
+        printf("Failed to query source AHardwareBuffer properties, result %d", result);
+        return nullptr;
+    }
+    
+    VkExternalMemoryImageCreateInfo externalCreateInfo{};
+    externalCreateInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+    externalCreateInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+
+    VkImageCreateInfo imageCreateInfo{};
+    imageCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageCreateInfo.pNext = &externalCreateInfo;
+    imageCreateInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageCreateInfo.format = formatProps.format;
+    imageCreateInfo.extent = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
+    imageCreateInfo.mipLevels = 1;
+    imageCreateInfo.arrayLayers = 1;
+    imageCreateInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageCreateInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageCreateInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (inputOutput ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
+    imageCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    result = vkCreateImage(device, &imageCreateInfo, nullptr, &texture->image);
+    if (result != VK_SUCCESS) {
+        printf("Failed to create src texture image, result %d\n", result);
+        return nullptr;
+    }
+    
+    VkImportAndroidHardwareBufferInfoANDROID importAHB{};
+    importAHB.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
+    importAHB.buffer = texture->buffer;
+    
+    VkMemoryDedicatedAllocateInfo dedicatedInfo{};
+    dedicatedInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+    dedicatedInfo.pNext = &importAHB;
+    dedicatedInfo.image = texture->image;
+    dedicatedInfo.buffer = nullptr;
+
+    VkMemoryAllocateInfo allocateInfo{};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocateInfo.pNext = &dedicatedInfo;
+    allocateInfo.allocationSize = ahbProps.allocationSize;
+    allocateInfo.memoryTypeIndex = pick_memory_index(physicalDevice, ahbProps.memoryTypeBits);
+
+    result = vkAllocateMemory(device, &allocateInfo, nullptr, &texture->memory);
+    if (result != VK_SUCCESS) {
+        printf("Failed to allocate src texture memory, result %d\n", result);
+        vkDestroyImage(device, texture->image, nullptr);
+        return nullptr;
+    }
+
+    result = vkBindImageMemory(device, texture->image, texture->memory, 0);
+    if (result != VK_SUCCESS) {
+        printf("Failed to bind src texture image memory, result %d\n", result);
+        vkFreeMemory(device, texture->memory, nullptr);
+        vkDestroyImage(device, texture->image, nullptr);
+        return nullptr;
+    };
+    
+    VkImageViewCreateInfo imageViewCreateInfo{};
+    imageViewCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    imageViewCreateInfo.image = texture->image;
+    imageViewCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    imageViewCreateInfo.format = formatProps.format;
+    imageViewCreateInfo.components = componentsMapping;
+    imageViewCreateInfo.subresourceRange = subresourceRange;
+
+    result = vkCreateImageView(device, &imageViewCreateInfo, nullptr, &texture->imageView);
+    if (result != VK_SUCCESS) {
+        printf("Failed to create src texture image view, result %d\n", result);
+        vkFreeMemory(device, texture->memory, nullptr);
+        vkDestroyImageView(device, texture->imageView, nullptr);
+        vkDestroyImage(device, texture->image, nullptr);
+        return nullptr;
+    }
+    
+    
+    VkSamplerCreateInfo samplerCreateInfo{};
+    samplerCreateInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerCreateInfo.pNext = nullptr;
+    samplerCreateInfo.flags = 0;
+    samplerCreateInfo.magFilter = VK_FILTER_NEAREST;
+    samplerCreateInfo.minFilter = VK_FILTER_NEAREST;
+    samplerCreateInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerCreateInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.mipLodBias = 0.0f;
+    samplerCreateInfo.anisotropyEnable = VK_FALSE;
+    samplerCreateInfo.compareEnable = VK_FALSE;
+    samplerCreateInfo.minLod = 0.0f;
+    samplerCreateInfo.maxLod = 0.0f;
+    samplerCreateInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    samplerCreateInfo.unnormalizedCoordinates = VK_TRUE;
+    
+    result = vkCreateSampler(device, &samplerCreateInfo, nullptr, &texture->sampler);
+    if (result != VK_SUCCESS) {
+        printf("Failed to create srcImage sampler, result %d\n", result);
+        vkFreeMemory(device, texture->memory, nullptr);
+        vkDestroyImageView(device, texture->imageView, nullptr);
+        vkDestroyImage(device, texture->image, nullptr);
+        return nullptr;
+    }
+    
+    texture->imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    texture->pipelineStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    texture->accessFlags = static_cast<VkAccessFlagBits>(0);
+    
+    return texture;
+}
+
+void EffectComposer::destroyVulkanTexture(std::unique_ptr<VulkanTexture> texture, bool release) {
+    if (!texture)
+        return;
+        
+    if (texture->sampler != VK_NULL_HANDLE)
+        vkDestroySampler(device, texture->sampler, nullptr);
+        
+    if (texture->memory != VK_NULL_HANDLE) 
+        vkFreeMemory(device, texture->memory, nullptr);
+        
+    if (texture->imageView != VK_NULL_HANDLE)
+        vkDestroyImageView(device, texture->imageView, nullptr);
+        
+    if (texture->image != VK_NULL_HANDLE)    
+        vkDestroyImage(device, texture->image, nullptr);
+    
+    if (texture->buffer && release)
+        AHardwareBuffer_release(texture->buffer);
+}
+
+std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardwareBuffer *buffer, int width, int height) {
+    VkResult result;
+    int res;
+
+    std::unique_ptr<ComposerTexture> texture = std::make_unique<ComposerTexture>();
+    
+    texture->base = createVulkanTexture(buffer, width, height, false);
+    if (!texture->base)
+        return nullptr;
+    
+    AHardwareBuffer_Desc outDesc{};
+    AHardwareBuffer_describe(buffer, &outDesc);
+    
+    for (int i = 0; i < texture->staging.size(); i++) {
+        AHardwareBuffer *hardwareBuffer;
+        
+        res = AHardwareBuffer_allocate(&outDesc, &hardwareBuffer);
+        if (res != 0) {
+            printf("Failed to allocate destination AHardwareBuffer, result %d\n", result);
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }
+    
+        texture->staging[i] = createVulkanTexture(hardwareBuffer, width, height, true);
+        if (!texture->staging[i]) {
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }    
+    }
+    
+    for (int i = 0; i < texture->descriptorSets.size(); i++) {
+        auto descriptorPool = poolsBuffer.findFreePool(device);
+
+        VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
+        descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
+        descriptorSetAllocateInfo.descriptorSetCount = 1;
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorSetLayout;
+
+        result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->descriptorSets[i]);
+        if (result != VK_SUCCESS) {
+            printf("Failed to allocate descriptor sets, result %d\n", result);
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }
+        
+        poolsBuffer.addDescriptorBinding(texture->descriptorSets[i], descriptorPool);
+    }
+    
+    texture->pairings = {{
+        {texture->base.get(), texture->staging[0].get()},
+        {texture->staging[0].get(), texture->staging[1].get()},
+        {texture->staging[1].get(), texture->staging[0].get()}
+    }};
+    
+    int index = 0;
+    
+    for (auto &pair : texture->pairings) {
+        auto src = pair.first;
+        auto dst = pair.second;
+        
+        VkDescriptorImageInfo srcImageInfo{};
+        srcImageInfo.sampler = src->sampler;
+        srcImageInfo.imageView = src->imageView;
+        srcImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+        VkDescriptorImageInfo dstImageInfo{};
+        dstImageInfo.imageView = dst->imageView;
+        dstImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+        VkWriteDescriptorSet descWrites[2]{};
+
+        descWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descWrites[0].dstSet = texture->descriptorSets[index];
+        descWrites[0].dstBinding = 0;
+        descWrites[0].descriptorCount = 1;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descWrites[0].pImageInfo = &srcImageInfo;
+
+        descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descWrites[1].dstSet = texture->descriptorSets[index];
+        descWrites[1].dstBinding = 1;
+        descWrites[1].descriptorCount = 1;
+        descWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        descWrites[1].pImageInfo = &dstImageInfo;
+
+        vkUpdateDescriptorSets(device, 2, descWrites, 0, nullptr);
+        
+        auto pool = poolsBuffer.getPoolForSet(texture->descriptorSets[index]);
+        pool->addBindedImage(src->image);
+        pool->addBindedImage(dst->image);
+    
+        index++;
+    }
+    
+    return texture;
+}
+
+void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture) {
+    vkDeviceWaitIdle(device);
+    
+    if (!composerTexture) 
+        return;
+    
+    for (int i = 0; i < composerTexture->descriptorSets.size(); i++) {
+        auto descriptorSet = composerTexture->descriptorSets[i];
+        if (!descriptorSet)
+            continue;
+        
+        auto descriptorPool = poolsBuffer.getPoolForSet(descriptorSet);
+        if (!descriptorPool)
+            continue;
+            
+        auto srcImage = composerTexture->pairings[i].first->image;
+        if (srcImage)
+            descriptorPool->removeBindedImage(srcImage);
+        
+        auto dstImage = composerTexture->pairings[i].second->image;
+        if (dstImage)
+            descriptorPool->removeBindedImage(dstImage);
+        
+        poolsBuffer.removeDescriptorBinding(descriptorSet);
+        
+        vkFreeDescriptorSets(device, descriptorPool->handle, 1, &descriptorSet);
+    }
+    
+    for (int i = 0; i < composerTexture->staging.size(); i++)
+        destroyVulkanTexture(std::move(composerTexture->staging[i]), true);
+    
+    destroyVulkanTexture(std::move(composerTexture->base), false);
+}    
+/*
 VkResult EffectComposer::createComposerTexture(Drawable *drawable) {
     VkResult result;
     int res;
@@ -559,33 +854,35 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
     if (composerTexture->dstBuffer)
         AHardwareBuffer_release(composerTexture->dstBuffer);
 }    
+*/
 
-void EffectComposer::apply(Drawable *drawable) {
+VulkanTexture* EffectComposer::apply(Drawable *drawable) {
     isOperationPending = true;
     
     bool isColorSwap = isSuitableForColorSwap(drawable);
     if (!isColorSwap)
-        return;
+        return nullptr;
         
     if (!drawable->composerTexture) {
-        VkResult result = createComposerTexture(drawable);
-        if (result != VK_SUCCESS) {
-            printf("Failed to create composer texture, result %d", result);
-            destroyComposerTexture(std::move(drawable->composerTexture));
+        drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height);
+        if (!drawable->composerTexture) {
+            printf("Failed to create composer texture");
             isOperationPending = false;
-            return;
+            return nullptr;
         }
+        
         drawable->composerTexture->sizeChanged = false;
     }
     else if (drawable->composerTexture->sizeChanged) {
         destroyComposerTexture(std::move(drawable->composerTexture));
-        VkResult result = createComposerTexture(drawable);
-        if (result != VK_SUCCESS) {
-            printf("Failed to resize composer texture, result %d", result);
-            destroyComposerTexture(std::move(drawable->composerTexture));
+        
+        drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height);
+        if (!drawable->composerTexture) {
+            printf("Failed to resize composer texture");
             isOperationPending = false;
-            return;
+            return nullptr;
         }
+        
         drawable->composerTexture->sizeChanged = false;
     }
     
@@ -603,7 +900,11 @@ void EffectComposer::apply(Drawable *drawable) {
     vkBeginCommandBuffer(commandBuffer, &beginInfo);
     
     auto& colorSwapEffect = effects.front();
-    colorSwapEffect->apply(commandBuffer, drawable);
+    auto& firstPair = drawable->composerTexture->pairings[0];
+    auto descriptorSet = drawable->composerTexture->descriptorSets[0];
+    auto finalTexture = firstPair.second;
+    
+    colorSwapEffect->apply(commandBuffer, firstPair.first, finalTexture, descriptorSet);
     
     vkEndCommandBuffer(commandBuffer);
     
@@ -621,6 +922,8 @@ void EffectComposer::apply(Drawable *drawable) {
     vkQueueSubmit(queue, 1, &submitInfo, fence);
     
     isOperationPending = false;
+    
+    return finalTexture;
 }
 
 EffectComposer::EffectComposer(XServer *xserver) {

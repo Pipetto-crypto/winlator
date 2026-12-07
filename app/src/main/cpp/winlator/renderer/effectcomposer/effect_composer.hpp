@@ -37,13 +37,16 @@ class EffectComposer {
         VkResult pickPhysicalDevice();
         VkResult createDevice();
         
+        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, bool);
+        void destroyVulkanTexture(std::unique_ptr<VulkanTexture>, bool);
+        
   public:      
         VkDevice device;
         VkDescriptorSetLayout descriptorSetLayout;
         
-        VkResult createComposerTexture(Drawable *);
+        std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int);
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
-        void apply(Drawable *);
+        VulkanTexture* apply(Drawable *);
         bool isSuitableForColorSwap(Drawable *);
         bool isPending();
         

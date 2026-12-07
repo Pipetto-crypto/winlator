@@ -6,7 +6,7 @@
 
 class Effect {
     public:
-        virtual void apply(VkCommandBuffer commandBuffer, Drawable *drawable) = 0;
+        virtual void apply(VkCommandBuffer, VulkanTexture *, VulkanTexture *, VkDescriptorSet) = 0;
         virtual VkResult create() = 0;
         
         virtual ~Effect() = default;
