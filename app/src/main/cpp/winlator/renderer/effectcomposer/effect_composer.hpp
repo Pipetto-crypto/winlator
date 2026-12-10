@@ -8,6 +8,8 @@
 #include <android/log.h>
 #include <android/hardware_buffer.h>
 
+#include <jni.h>
+
 #include "drawable.hpp"
 #include "effect.hpp"
 #include "effect_composer_pool.hpp"
@@ -33,6 +35,10 @@ class EffectComposer {
         bool initialized = false;
         std::atomic_bool isOperationPending = false;
         
+        bool isAnyEffectEnabled(Drawable *drawable);
+        void initializeEffects(std::vector<char *>&);
+        std::vector<char *> parseScreenEffects(const char *);
+        
         VkResult createInstance();
         VkResult pickPhysicalDevice();
         VkResult createDevice();
@@ -50,5 +56,5 @@ class EffectComposer {
         bool isSuitableForColorSwap(Drawable *);
         bool isPending();
         
-        EffectComposer(XServer *xserver);
+        EffectComposer(XServer *xserver, JNIEnv *env);
 };

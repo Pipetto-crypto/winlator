@@ -8,7 +8,7 @@ set(GLSLC "${CMAKE_ANDROID_NDK}/shader-tools/linux-x86_64/glslc")
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(adrenotools)
 
-set(SHADERS color_swap)
+set(SHADERS color_swap crt hdr vivid anime filmic gameclarity)
 set(SHADER_DIR ${CMAKE_SOURCE_DIR}/winlator/renderer/effectcomposer/shaders)
 
 foreach(SHADER ${SHADERS})
@@ -53,12 +53,18 @@ add_library(winlator SHARED
         winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
         winlator/renderer/effectcomposer/effect_composer_pool.cpp
-        winlator/renderer/effectcomposer/color_swap_effect.cpp
+        winlator/renderer/effectcomposer/effects/color_swap_effect.cpp
+        winlator/renderer/effectcomposer/effects/crt_effect.cpp
+        winlator/renderer/effectcomposer/effects/hdr_effect.cpp
+        winlator/renderer/effectcomposer/effects/vivid_effect.cpp
+        winlator/renderer/effectcomposer/effects/anime_effect.cpp
+        winlator/renderer/effectcomposer/effects/filmic_effect.cpp
+        winlator/renderer/effectcomposer/effects/gameclarity_effect.cpp
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)
 add_dependencies(winlator generate_shaders)
-target_include_directories(winlator PRIVATE winlator/renderer winlator/renderer/effectcomposer winlator/include ${CMAKE_BINARY_DIR})
+target_include_directories(winlator PRIVATE winlator/renderer winlator/renderer/effectcomposer winlator/renderer/effectcomposer/effects winlator/include ${CMAKE_BINARY_DIR})
 
 target_link_libraries(winlator
         log

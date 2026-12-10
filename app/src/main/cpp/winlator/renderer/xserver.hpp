@@ -38,6 +38,7 @@ class XServer {
         JavaVM *vm;
         
     public:
+        jobject screenConfigObj;
         jobject windowManagerObj;
         jobject inputDeviceManagerObj;
         jobject xserverObj;

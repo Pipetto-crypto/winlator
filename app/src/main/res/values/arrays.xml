@@ -7,6 +7,15 @@
     <string-array name="builtin_decoder_entries">
         <item>FFMpeg</item>
     </string-array>    
+    <string-array name="screen_effects">
+        <item>None</item>
+        <item>Anime</item>
+        <item>CRT</item>
+        <item>Filmic</item>
+        <item>GameClarity</item>
+        <item>HDR</item>
+        <item>Vivid</item>
+    </string-array>    
     <string-array name="screen_size_entries">
         <item>Custom</item>
         <item>640x360 (16:9)</item>

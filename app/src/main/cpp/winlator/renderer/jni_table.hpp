@@ -9,10 +9,14 @@
     (field) = (env)->GetFieldID((cls), (name), (sig));
 
 struct JNITable { 
+    jclass keyValueSetClass;
+    jmethodID getValue;
+    
     jclass xserverClass;
     jmethodID getDisplayDriver;
     jmethodID getRefreshRate;
     jmethodID getSurfaceFormat;
+    jmethodID getScreenConfig;
     jfieldID windowManager;
     
     jfieldID inputDeviceManager;
@@ -62,6 +66,7 @@ struct JNITable {
     jfieldID textureFilter;
         
     JNITable (JNIEnv *env) {
+        jclass keyValueSetClass = env->FindClass("com/winlator/cmod/core/KeyValueSet");
         jclass xServerClass = env->FindClass("com/winlator/cmod/xserver/XServer");
         jclass windowClass = env->FindClass("com/winlator/cmod/xserver/Window");
         jclass windowAttributesClass = env->FindClass("com/winlator/cmod/xserver/WindowAttributes");
@@ -72,7 +77,10 @@ struct JNITable {
         jclass gpuImageClass = env->FindClass("com/winlator/cmod/renderer/GPUImage");
         jclass xserverDisplayActivityClass = env->FindClass("com/winlator/cmod/XServerDisplayActivity");
             
+        LOAD_METHOD_ID(getValue, env, keyValueSetClass, "get", "(Ljava/lang/String;)Ljava/lang/String;");
+            
         LOAD_METHOD_ID(getDisplayDriver, env, xServerClass, "getDisplayDriver", "()Ljava/lang/String;");
+        LOAD_METHOD_ID(getScreenConfig, env, xServerClass, "getScreenConfig", "()Lcom/winlator/cmod/core/KeyValueSet;");
         LOAD_METHOD_ID(getSurfaceFormat, env, xServerClass, "getSurfaceFormat", "()I");
             
         LOAD_FIELD_ID(inputDeviceManager, env, xServerClass, "inputDeviceManager", "Lcom/winlator/cmod/xserver/InputDeviceManager;");
@@ -113,7 +121,8 @@ struct JNITable {
         LOAD_FIELD_ID(performanceMode, env, xserverDisplayActivityClass, "performanceMode", "Z");
         LOAD_FIELD_ID(presentRR, env, xserverDisplayActivityClass, "presentRR", "Z");
         LOAD_FIELD_ID(textureFilter, env, xserverDisplayActivityClass, "textureFilter", "I");
-            
+        
+        this->keyValueSetClass = (jclass)env->NewGlobalRef(keyValueSetClass);    
         this->xserverClass = (jclass)env->NewGlobalRef(xServerClass);
         this->windowClass = (jclass)env->NewGlobalRef(windowClass);
         this->windowManagerClass = (jclass)env->NewGlobalRef(windowManagerClass);
@@ -124,6 +133,7 @@ struct JNITable {
         this->gpuImageClass = (jclass)env->NewGlobalRef(gpuImageClass);
         this->xserverDisplayActivityClass = (jclass)env->NewGlobalRef(xserverDisplayActivityClass);
         
+        env->DeleteLocalRef(keyValueSetClass);
         env->DeleteLocalRef(xServerClass);
         env->DeleteLocalRef(windowClass);
         env->DeleteLocalRef(windowAttributesClass);
@@ -136,6 +146,7 @@ struct JNITable {
     }
     
     void destroy (JNIEnv *env) {
+        env->DeleteGlobalRef(this->keyValueSetClass);
         env->DeleteGlobalRef(this->xserverClass);
         env->DeleteGlobalRef(this->windowClass);
         env->DeleteGlobalRef(this->windowManagerClass);

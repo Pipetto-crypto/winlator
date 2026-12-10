@@ -488,7 +488,7 @@
 
     <string name="reset">Reset</string>
 
-    <string name="screen_effect">Screen Effects</string>
+    <string name="screen">Screen</string>
 
     <string name="enable_toon_shader">Enable Toon Shader</string>
     <string name="enable_ntsc_effect">Enable NTSC Effect</string>

@@ -42,6 +42,7 @@ public class Container {
     public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=0,directmusic=0,directshow=0,directplay=0,xaudio=0,vcrun2010=1,builtinDecoder=ffmpeg,softwareDecoding=0";
     public static final String FALLBACK_WINCOMPONENTS = "direct3d=1,directsound=1,directmusic=1,directshow=1,directplay=1,xaudio=1,vcrun2010=1";
     public static final String DEFAULT_DRIVES = "F:"+Environment.getExternalStorageDirectory().getAbsolutePath()+"D:"+Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+    public static final String DEFAULT_SCREEN_CONFIG = "effect=none";
     public static final byte STARTUP_SELECTION_NORMAL = 0;
     public static final byte STARTUP_SELECTION_ESSENTIAL = 1;
     public static final byte STARTUP_SELECTION_AGGRESSIVE = 2;
@@ -81,6 +82,7 @@ public class Container {
     private String displayDriver;
     private String displayxConfig = "";
     private String eglConfig = "";
+    private String screenConfig = DEFAULT_SCREEN_CONFIG;
 
     private ContainerManager containerManager;
 
@@ -314,6 +316,14 @@ public class Container {
     public boolean isDisplayX() {
         return this.displayDriver.toLowerCase().equals("displayx");
     }
+    
+    public void setScreenConfig(String config) {
+        this.screenConfig = config;
+    }
+    
+    public String getScreenConfig() {
+        return this.screenConfig;
+    }
 
     public File getRootDir() {
         return rootDir;
@@ -448,6 +458,7 @@ public class Container {
             if (!dxwrapperConfig.isEmpty()) data.put("dxwrapperConfig", dxwrapperConfig);
             if (!eglConfig.isEmpty()) data.put("eglConfig", eglConfig);
             if (!displayxConfig.isEmpty()) data.put("displayxConfig", displayxConfig);
+            data.put("screenConfig", screenConfig);
             data.put("audioDriver", audioDriver);
             if (!audioConfig.isEmpty()) data.put("audioConfig", audioConfig);
             data.put("wincomponents", wincomponents);
@@ -486,6 +497,9 @@ public class Container {
                     break;
                 case "screenSize" :
                     setScreenSize(data.getString(key));
+                    break;
+                case "screenConfig" :
+                    setScreenConfig(data.getString("screenConfig"));
                     break;
                 case "envVars" :
                     setEnvVars(data.getString(key));

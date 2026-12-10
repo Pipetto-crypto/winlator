@@ -85,63 +85,10 @@ VkResult ColorSwapEffect::create() {
 }
 
 void ColorSwapEffect::apply(VkCommandBuffer commandBuffer, VulkanTexture *srcTexture, VulkanTexture *dstTexture, VkDescriptorSet descriptorSet) {
-    VkImageSubresourceRange subresourceRange = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .baseMipLevel = 0,
-        .levelCount = 1,
-        .baseArrayLayer = 0,
-        .layerCount = 1
-    };
+    srcTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
     
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    
-    if (srcTexture->pipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(srcTexture->accessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        srcTexture->imageLayout != VK_IMAGE_LAYOUT_GENERAL) {
-            
-        VkImageMemoryBarrier initialImageBarrier{};
-        initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = srcTexture->accessFlags;
-        initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout =  srcTexture->imageLayout;
-        initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = srcTexture->image;
-        initialImageBarrier.subresourceRange = subresourceRange;
-        
-        vkCmdPipelineBarrier(commandBuffer, srcTexture->pipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
-            
-        srcTexture->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        srcTexture->pipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        srcTexture->accessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
-    }
-    
-    if (dstTexture->pipelineStage != VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT ||
-        !(dstTexture->accessFlags & (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)) ||
-        dstTexture->imageLayout != VK_IMAGE_LAYOUT_GENERAL) {
-            
-        VkImageMemoryBarrier initialImageBarrier{};
-        initialImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        initialImageBarrier.pNext = nullptr;
-        initialImageBarrier.srcAccessMask = dstTexture->accessFlags;
-        initialImageBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        initialImageBarrier.oldLayout = dstTexture->imageLayout;
-        initialImageBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        initialImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        initialImageBarrier.image = dstTexture->image;
-        initialImageBarrier.subresourceRange = subresourceRange;
-        
-        vkCmdPipelineBarrier(commandBuffer, dstTexture->pipelineStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0, 0, nullptr, 0, nullptr, 1, &initialImageBarrier);
-            
-        dstTexture->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        dstTexture->pipelineStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        dstTexture->accessFlags = static_cast<VkAccessFlagBits>(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
-    }
     
     Constants constants{};
     constants.srcWidth = srcTexture->width;

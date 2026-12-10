@@ -156,6 +156,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private String dxwrapper = Container.DEFAULT_DXWRAPPER;
     private KeyValueSet dxwrapperConfig;
     private KeyValueSet displayConfig;
+    private KeyValueSet screenConfig;
     private KeyValueSet audioConfig;
     private String startupSelection;
     private WineInfo wineInfo;
@@ -479,7 +480,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             displayConfig = container.getDisplayXConfig();
         else
             displayConfig = container.getEGLConfig();
-            
+        
+        String screenConfig = container.getScreenConfig();
         graphicsDriver = container.getGraphicsDriver();
         String graphicsDriverConfig = container.getGraphicsDriverConfig();
         audioDriver = container.getAudioDriver();
@@ -502,7 +504,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 displayConfig = shortcut.getExtra("displayxConfig", container.getDisplayXConfig());
             else
                 displayConfig = shortcut.getExtra("eglConfig", container.getEGLConfig());
-                
+            
+            screenConfig = shortcut.getExtra("screenConfig", container.getScreenConfig());
             graphicsDriver = shortcut.getExtra("graphicsDriver", container.getGraphicsDriver());
             graphicsDriverConfig = shortcut.getExtra("graphicsDriverConfig", container.getGraphicsDriverConfig());
             audioDriver = shortcut.getExtra("audioDriver", container.getAudioDriver());
@@ -536,7 +539,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             this.displayConfig = EGLConfigDialog.parseConfig(displayConfig);
             this.textureFilter = this.displayConfig.get("textureFilter").equals("linear") ? 1 : 0;
         }
-
+        
+        this.screenConfig = parseConfig(screenConfig, Container.DEFAULT_SCREEN_CONFIG);
         this.graphicsDriverConfig = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(graphicsDriverConfig);
         this.audioConfig = AudioConfigDialog.parseConfig(audioConfig);
         this.dxwrapperConfig = DXVKConfigDialog.parseConfig(dxwrapperConfig);
@@ -554,6 +558,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(new ScreenInfo(screenSize), displayDriver, this.displayConfig);
         xServer.setWinHandler(winHandler);
+        xServer.setScreenConfig(this.screenConfig);
 
         boolean[] winStarted = {false};
         
@@ -685,6 +690,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         }
         return containerId;
+    }
+    
+    private KeyValueSet parseConfig(Object config, String defaultConfig) {
+        String data = config != null && !config.toString().isEmpty() ? config.toString() :  defaultConfig;
+        return new KeyValueSet(data);
     }
 
     private boolean parseBoolean(String value) {
@@ -966,6 +976,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         XServerView view = getXServerView();
         
         switch (item.getItemId()) {
+            case R.id.main_menu_screen:
+                showScreenDialog();
+                drawerLayout.closeDrawers();
+                break;
             case R.id.main_menu_keyboard:
                 AppUtils.showKeyboard(this);
                 drawerLayout.closeDrawers();
@@ -1386,6 +1400,44 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 ((TextView) child).setTextColor(color);
             }
         }
+    }
+    
+    private void showScreenDialog() {
+        final ContentDialog dialog = new ContentDialog(this, R.layout.screen_config_dialog);
+        dialog.setTitle(R.string.screen);
+        dialog.setIcon(R.drawable.icon_screen_effect);
+        
+        final Spinner sEffects = dialog.findViewById(R.id.SEffects);
+        final TextView tvEffects = dialog.findViewById(R.id.TVEffects);
+        
+        dialog.getWindow().setBackgroundDrawableResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+        sEffects.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+        
+        int textColor = ContextCompat.getColor(this, isDarkMode ? R.color.white : R.color.black);
+        ViewGroup dialogViewGroup = (ViewGroup) dialog.getWindow().getDecorView().findViewById(android.R.id.content);
+        setTextColorForDialog(dialogViewGroup, textColor);
+        
+        String[] effects = getResources().getStringArray(R.array.screen_effects);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, effects);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sEffects.setAdapter(adapter);
+        
+        String effect = screenConfig.get("effect");
+        AppUtils.setSpinnerSelectionFromIdentifier(sEffects, effect);
+        
+        dialog.setOnConfirmCallback(() -> {
+            screenConfig.put("effect", StringUtils.parseIdentifier(sEffects.getSelectedItem().toString()));
+            if (shortcut != null) {
+                shortcut.putExtra("screenConfig", screenConfig.toString());
+                shortcut.saveData();
+            }
+            else {
+                container.setScreenConfig(screenConfig.toString());
+                container.saveData();
+            }
+        });
+        
+        dialog.show();
     }
 
     private void showInputControlsDialog() {

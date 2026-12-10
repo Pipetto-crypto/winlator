@@ -53,6 +53,7 @@ XServer::XServer(JavaVM *vm, JNIEnv *env) {
 }
 
 void XServer::init(JNIEnv *env, jobject context, jobject xServer) {    
+    jobject screenConfigObj = env->CallObjectMethod(xServer, jniTable->getScreenConfig);
     jobject windowManagerObj = env->GetObjectField(xServer, jniTable->windowManager);
     jobject inputDeviceManagerObj = env->GetObjectField(xServer, jniTable->inputDeviceManager);
     jobject rootWindowObj = env->GetObjectField(windowManagerObj, jniTable->rootWindow);
@@ -67,6 +68,8 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     this->displayDriver = dispDriver;
     this->refreshRate = env->CallFloatMethod(context, jniTable->getRefreshRate);
     this->isShowFPS = env->CallBooleanMethod(context, jniTable->isShowFPS);
+    
+    this->screenConfigObj = env->NewGlobalRef(screenConfigObj);
     this->windowManagerObj = env->NewGlobalRef(windowManagerObj);
     this->inputDeviceManagerObj = env->NewGlobalRef(inputDeviceManagerObj);
     this->xserverDisplayActivityObj = env->NewGlobalRef(context);
@@ -74,7 +77,7 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     windowManager = new WindowManager(this, env, rootWindowObj);
     cursorManager = new CursorManager(this, env, context);
             
-    effectComposer = new EffectComposer(this);
+    effectComposer = new EffectComposer(this, env);
             
     if (isDisplayX())
         displayX = new DisplayX(this);

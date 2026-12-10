@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
 import com.winlator.cmod.renderer.GPUImage;
