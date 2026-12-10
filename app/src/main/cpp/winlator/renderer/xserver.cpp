@@ -120,4 +120,16 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
         
     if (windowManager)    
         delete windowManager;
+        
+    if (screenConfigObj)    
+        env->DeleteGlobalRef(screenConfigObj);
+        
+    if (windowManagerObj)     
+        env->DeleteGlobalRef(windowManagerObj);
+        
+    if (inputDeviceManagerObj)    
+        env->DeleteGlobalRef(inputDeviceManagerObj);
+    
+    if (xserverDisplayActivityObj)    
+        env->DeleteGlobalRef(xserverDisplayActivityObj);
 }

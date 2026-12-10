@@ -824,10 +824,13 @@ void DisplayX::requestWindowUpdate(Window *window) {
     if (!window || window->isHidden()) 
         return;
     
-    auto drawable = window->drawable.get();
+    auto drawable = window->hasExternalContents() ? window->externalContent : window->drawable.get();
+    if (!drawable)
+        return;
+        
     auto effect = xserver->effectComposer->apply(drawable);
     
-    presentQueue->addRequest(window, effect, window->hasExternalContents() ? window->externalContent : drawable);
+    presentQueue->addRequest(window, effect, drawable);
     if (!presentRR)
         xserver->windowLock.notify();
 }
