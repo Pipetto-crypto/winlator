@@ -50,6 +50,7 @@ add_library(winlator SHARED
         winlator/renderer/displayx.cpp
         winlator/renderer/displayx_swapchain.cpp
         winlator/renderer/displayx_present_queue.cpp
+        winlator/renderer/displayx_complete_context.cpp
         winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
         winlator/renderer/effectcomposer/effect_composer_pool.cpp

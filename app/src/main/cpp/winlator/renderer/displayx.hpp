@@ -32,6 +32,7 @@
 
 #include "displayx_swapchain.hpp"
 #include "displayx_present_queue.hpp"
+#include "displayx_complete_context.hpp"
 
 #include "window.hpp"
 #include "cursor.hpp"
@@ -48,11 +49,12 @@
 
 namespace DisplayXCodes {
     static constexpr int CREATE_SWAPCHAIN = 1;
-    static constexpr int DESTROY_SWAPCHAIN = 2;
+    static constexpr int DESTROY_SWAPCHAIN_NOTIFY = 2;
     static constexpr int PRESENT = 3;
     static constexpr int PRESENT_COMPLETE = 4;
     static constexpr int RESET_STATE = 5;
     static constexpr int HDR_METADATA = 6;
+    static constexpr int DESTROY_SWAPCHAIN_COMPLETE = 7;
 }
 
 class XServer;
@@ -68,21 +70,6 @@ class DisplayX {
             CHANGE_SURFACE
         };
         
-        struct OnCompleteParams {
-            uint64_t presentId;
-            std::vector<uint32_t> indexes;
-            int clientFd;
-        };
-        
-        struct OnCompleteContext {
-            std::unordered_map<uint8_t, std::unique_ptr<OnCompleteParams>> requests;
-            uint32_t clientFd;
-            
-            bool isEmpty() {
-                return requests.empty();
-            }
-        };
-        
         XServer *xserver;
         int surfaceWidth;
         int surfaceHeight;
@@ -96,6 +83,7 @@ class DisplayX {
         
         std::queue<std::function<void()>> windowQueue;
         PresentQueue *presentQueue;
+        ContextQueue *contextQueue;
         std::thread windowThread;
         
         int stopFd;
@@ -169,6 +157,8 @@ class DisplayX {
         void toggleFullscreen();
         void setPerformanceMode(bool perfMode);
         void setPresentRR(bool presentRR);
+        PresentQueue *getPresentQueue();
+        ContextQueue *getContextQueue();
         
         DisplayX(XServer *xserver);
 };

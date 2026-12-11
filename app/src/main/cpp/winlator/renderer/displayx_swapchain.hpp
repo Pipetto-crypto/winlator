@@ -39,6 +39,7 @@ class SwapchainManager {
         void destroy();
         
         DisplayXSwapchain* getSwapchain(uint8_t);
+        std::unique_ptr<DisplayXSwapchain> extractSwapchain(uint8_t);
         
         SwapchainManager(XServer *, int);
         std::unordered_map<uint8_t, std::unique_ptr<DisplayXSwapchain>>& getSwapchainTree();

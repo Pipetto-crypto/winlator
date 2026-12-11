@@ -1,6 +1,8 @@
 #include "displayx_present_queue.hpp"
 #include "displayx_swapchain.hpp"
 
+#include "displayx.hpp"
+
 PresentQueue::~PresentQueue() {
     for (const auto& entry : mUpdatableWindows) {
         auto& queue = entry.second;
@@ -47,11 +49,8 @@ void PresentQueue::addRequest(Drawable *drawable, VulkanTexture *effect, Display
     presentRequest->sync_fence = syncFence;
     presentRequest->presentId = presentId;
     presentRequest->index = index;
-    presentRequest->clientFd = swapchain->fd;
+    presentRequest->swapchain = swapchain;
     presentRequest->window = swapchain->window.get();
-    presentRequest->swapchainId = swapchain->id;
-    presentRequest->colorSpace = swapchain->colorSpace;
-    presentRequest->presentMode = swapchain->presentMode;
                             
     pushInternal(std::move(presentRequest), singleElement);
 }
@@ -62,11 +61,8 @@ void PresentQueue::addRequest(Window *window, VulkanTexture *effect, Drawable *d
     presentRequest->effect = effect;
     presentRequest->sync_fence = -1;
     presentRequest->presentId = UINT64_MAX;
-    presentRequest->clientFd = -1;
+    presentRequest->swapchain = nullptr;
     presentRequest->window = window;
-    presentRequest->swapchainId = -1;
-    presentRequest->presentMode = -1;
-    presentRequest->colorSpace = UINT32_MAX;
     presentRequest->index = -1;
     
     pushInternal(std::move(presentRequest), true);
