@@ -278,4 +278,6 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     public native void nativeSetCompositeRedirected(int windowId, boolean redirected);
     @CriticalNative
     public native static void nativeCompositeRedirect(int srcDrawableId, int dstDrawableId, short dstX, short dstY);
+    @FastNative
+    public native static void nativeReloadEffects();
 }

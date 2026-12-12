@@ -791,6 +791,24 @@ std::vector<char *> EffectComposer::parseScreenEffects(const char *effectsList) 
     return effects;
 }
 
+void EffectComposer::reloadEffects(JNIEnv *env) {
+    vkDeviceWaitIdle(device);
+    
+    if (effects.size() > 1)
+        effects.erase(effects.begin() + 1, effects.end());
+        
+    jstring key = env->NewStringUTF("effect");
+    jstring effectsObj = static_cast<jstring>(env->CallObjectMethod(xserver->screenConfigObj, xserver->jniTable->getValue, key));
+    const char *effects = env->GetStringUTFChars(effectsObj, 0);
+    
+    std::vector<char *> effectsList = parseScreenEffects(effects);
+    initializeEffects(effectsList);
+    
+    env->ReleaseStringUTFChars(effectsObj, effects);
+    env->DeleteLocalRef(effectsObj);
+    env->DeleteLocalRef(key);    
+}
+
 EffectComposer::EffectComposer(XServer *xserver, JNIEnv *env) {
     this->xserver = xserver;
     
@@ -836,3 +854,5 @@ EffectComposer::EffectComposer(XServer *xserver, JNIEnv *env) {
     
     initialized = true;
 }
+
+

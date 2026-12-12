@@ -61,6 +61,7 @@ class EffectComposer {
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
         
         std::pair<VulkanTexture *, int> apply(Drawable *, int);
+        void reloadEffects(JNIEnv *env);
         
         EffectComposer(XServer *xserver, JNIEnv *env);
 };

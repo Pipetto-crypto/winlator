@@ -1175,3 +1175,34 @@ PresentQueue *DisplayX::getPresentQueue() {
 ContextQueue *DisplayX::getContextQueue() {
     return this->contextQueue;
 }
+
+void DisplayX::refreshScreen() {
+    const auto& windowTree = xserver->windowManager->getWindowTree();
+    auto& rootWindow = xserver->windowManager->getRootWindowRef();
+    
+    auto *temp = xserver->funcTable->pfnASurfaceTransactionCreate();
+    if (!temp)
+        return;
+    
+    for (const auto& entry : windowTree) {
+        auto window = entry.second;
+        if (window == rootWindow)
+            continue;
+            
+        if (!window->control)
+            continue;
+        
+        auto drawable = window->externalContent ? window->externalContent : window->drawable.get();
+        if (!drawable)
+            continue;
+            
+        auto effect = xserver->effectComposer->apply(drawable, -1);
+        if (effect.first)
+            xserver->funcTable->pfnASurfaceTransactionSetBuffer(temp, window->control.get(), effect.first->buffer, effect.second);
+        else
+            xserver->funcTable->pfnASurfaceTransactionSetBuffer(temp, window->control.get(), drawable->ahb, -1);    
+    }
+    
+    xserver->funcTable->pfnASurfaceTransactionApply(temp);
+    xserver->funcTable->pfnASurfaceTransactionDelete(temp);
+}

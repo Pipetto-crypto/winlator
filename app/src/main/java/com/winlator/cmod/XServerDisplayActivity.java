@@ -1435,6 +1435,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 container.setScreenConfig(screenConfig.toString());
                 container.saveData();
             }
+            
+            xServer.getXServerView().nativeReloadEffects();
         });
         
         dialog.show();

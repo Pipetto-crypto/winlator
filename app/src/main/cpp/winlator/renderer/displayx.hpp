@@ -154,9 +154,12 @@ class DisplayX {
         void updateCursor(Cursor *cursor);
         void showCursor();
         
+        void refreshScreen();
+        
         void toggleFullscreen();
         void setPerformanceMode(bool perfMode);
         void setPresentRR(bool presentRR);
+        
         PresentQueue *getPresentQueue();
         ContextQueue *getContextQueue();
         
