@@ -14,7 +14,6 @@
 
  struct PresentRequest {
     Drawable *drawable;
-    VulkanTexture *effect;
     int sync_fence;
     uint64_t presentId;
     uint32_t index;
@@ -31,8 +30,8 @@ class PresentQueue {
         AVsyncId vsyncId = -1;
 
     public:
-        void addRequest(Drawable *, VulkanTexture *, DisplayXSwapchain *, uint32_t, uint64_t, int, bool);
-        void addRequest(Window *, VulkanTexture *, Drawable *);
+        void addRequest(Drawable *, DisplayXSwapchain *, uint32_t, uint64_t, int, bool);
+        void addRequest(Window *, Drawable *);
         void removeRequest(Window *);
         std::deque<std::unique_ptr<PresentRequest>> getLast();
         std::deque<std::unique_ptr<PresentRequest>> buildWindowTree();

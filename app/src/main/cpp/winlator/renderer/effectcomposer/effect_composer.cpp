@@ -20,6 +20,8 @@ static const std::vector<const char *> layerNames = {
 };
 
 static const std::vector<const char *> deviceExtensions = {
+    VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
     VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
     VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME
 };
@@ -62,10 +64,6 @@ bool EffectComposer::isSuitableForColorSwap(Drawable *drawable) {
         
     return (xserver->isDisplayX() && xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
            (!xserver->isDisplayX() && xserver->surfaceFormat != drawable->format);
-}
-
-bool EffectComposer::isPending() {
-    return this->isOperationPending.load();
 }
 
 VkResult EffectComposer::createInstance() {
@@ -180,18 +178,56 @@ VkResult EffectComposer::createDevice() {
     }
     
     dispatchTable.GetFenceFdKHR = (PFN_vkGetFenceFdKHR)vkGetDeviceProcAddr(device, "vkGetFenceFdKHR");
+    dispatchTable.GetSemaphoreFdKHR = (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(device, "vkGetSemaphoreFdKHR");
+    dispatchTable.ImportSemaphoreFdKHR = (PFN_vkImportSemaphoreFdKHR)vkGetDeviceProcAddr(device, "vkImportSemaphoreFdKHR");
      
     vkGetDeviceQueue(device, queueIndex, 0, &queue);
+    
+    for (size_t i = 0; i < fences.size(); i++) {
+        VkFenceCreateInfo fenceCreateInfo{};
+        fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        fenceCreateInfo.pNext = nullptr;
+        fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
-    VkFenceCreateInfo fenceCreateInfo{};
-    fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    fenceCreateInfo.pNext = nullptr;
-    fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-
-    result = vkCreateFence(device, &fenceCreateInfo, nullptr, &fence);
-    if (result != VK_SUCCESS) {
-        printf("Failed to create synchronization fence, result %d", result);
-        return result;
+        result = vkCreateFence(device, &fenceCreateInfo, nullptr, &fences[i]);
+        if (result != VK_SUCCESS) {
+            printf("Failed to create synchronization fence, result %d", result);
+            return result;
+        }
+    }
+    
+    for (size_t i = 0; i < waitSemaphores.size(); i++) {
+        VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
+        externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
+        externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    
+        VkSemaphoreCreateInfo semaphoreCreateInfo{};
+        semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
+        semaphoreCreateInfo.flags = 0;
+    
+        result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &waitSemaphores[i]);
+        if (result != VK_SUCCESS) {
+            printf("Failed to create wait semaphore, result %d", result);
+            return result;
+        }
+    }
+    
+    for (size_t i = 0; i < signalSemaphores.size(); i++) {
+        VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
+        externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
+        externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    
+        VkSemaphoreCreateInfo semaphoreCreateInfo{};
+        semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
+        semaphoreCreateInfo.flags = 0;
+        
+        result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &signalSemaphores[i]);
+        if (result != VK_SUCCESS) {
+            printf("Failed to create signal semaphore, result %d", result);
+            return result;
+        }
     }
     
     VkCommandPoolCreateInfo poolCreateInfo{};
@@ -209,9 +245,9 @@ VkResult EffectComposer::createDevice() {
     allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocateInfo.commandPool = commandPool;
     allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocateInfo.commandBufferCount = 1;
+    allocateInfo.commandBufferCount = commandBuffers.size();
 
-    result = vkAllocateCommandBuffers(device, &allocateInfo, &commandBuffer);
+    result = vkAllocateCommandBuffers(device, &allocateInfo, commandBuffers.data());
     if (result != VK_SUCCESS) {
         printf("Failed to allocate command buffer, result %d", result);
         return result;
@@ -409,9 +445,15 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
 }
 
 void EffectComposer::destroyVulkanTexture(std::unique_ptr<VulkanTexture> texture, bool release) {
+    VkResult result;
+    
     if (!texture)
         return;
-        
+    
+    result = vkWaitForFences(device, fences.size(), fences.data(), VK_TRUE, UINT64_MAX);
+    if (result != VK_SUCCESS)
+        return;
+    
     if (texture->sampler != VK_NULL_HANDLE)
         vkDestroySampler(device, texture->sampler, nullptr);
         
@@ -561,28 +603,24 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
 }    
 
 bool EffectComposer::isAnyEffectEnabled(Drawable *drawable) {
-    auto hasEffects = effects.size() > 1;
+    if (!initialized)
+        return false;
     
-    return hasEffects /*&& (drawable->isDisplayX || drawable->isDirectContent)*/;
+    return effects.size() > 1;
 }
 
-VulkanTexture* EffectComposer::apply(Drawable *drawable) {
-    isOperationPending = true;
-    
+std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int syncFd) {
     bool isColorSwap = isSuitableForColorSwap(drawable);
     bool isAnyEffect = isAnyEffectEnabled(drawable);
     
-    if (!isColorSwap && !isAnyEffect) {
-        isOperationPending = false;
-        return nullptr;
-    }    
+    if (!isColorSwap && !isAnyEffect)
+        return {nullptr, -1};
         
     if (!drawable->composerTexture) {
         drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height);
         if (!drawable->composerTexture) {
             printf("Failed to create composer texture");
-            isOperationPending = false;
-            return nullptr;
+            return {nullptr, -1};
         }
         
         drawable->composerTexture->sizeChanged = false;
@@ -593,12 +631,16 @@ VulkanTexture* EffectComposer::apply(Drawable *drawable) {
         drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height);
         if (!drawable->composerTexture) {
             printf("Failed to resize composer texture");
-            isOperationPending = false;
-            return nullptr;
+            return {nullptr, -1};
         }
         
         drawable->composerTexture->sizeChanged = false;
     }
+    
+    VkFence fence = fences[ringPosition];
+    VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
+    VkSemaphore waitSemaphore = waitSemaphores[ringPosition];
+    VkSemaphore signalSemaphore = signalSemaphores[ringPosition];
     
     vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
     vkResetFences(device, 1, &fence);
@@ -644,22 +686,42 @@ VulkanTexture* EffectComposer::apply(Drawable *drawable) {
     
     vkEndCommandBuffer(commandBuffer);
     
+    if (syncFd > -1) {
+        VkImportSemaphoreFdInfoKHR importInfo{};
+        importInfo.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR;
+        importInfo.semaphore = waitSemaphore;
+        importInfo.flags = VK_SEMAPHORE_IMPORT_TEMPORARY_BIT;
+        importInfo.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+        importInfo.fd = syncFd;
+
+        dispatchTable.ImportSemaphoreFdKHR(device, &importInfo);
+    }
+    
+    VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    
     VkSubmitInfo submitInfo{};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.pNext = nullptr;
-    submitInfo.waitSemaphoreCount = 0;
-    submitInfo.pWaitSemaphores = nullptr;
-    submitInfo.pWaitDstStageMask = nullptr;
+    submitInfo.waitSemaphoreCount = (syncFd > -1) ? 1 : 0;
+    submitInfo.pWaitSemaphores = (syncFd > -1) ? &waitSemaphore : nullptr;
+    submitInfo.pWaitDstStageMask = (syncFd > -1) ? &waitStage : nullptr;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffer;
-    submitInfo.signalSemaphoreCount = 0;
-    submitInfo.pSignalSemaphores = nullptr;
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &signalSemaphore;
     
     vkQueueSubmit(queue, 1, &submitInfo, fence);
     
-    isOperationPending = false;
+    VkSemaphoreGetFdInfoKHR fdInfo{};
+    fdInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR;
+    fdInfo.semaphore = signalSemaphore;
+    fdInfo.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+
+    int outFd = -1;
+    dispatchTable.GetSemaphoreFdKHR(device, &fdInfo, &outFd);
     
-    return dstTexture;
+    ringPosition = (ringPosition + 1) % ringSize;
+    return {dstTexture, outFd};
 }
 
 void EffectComposer::initializeEffects(std::vector<char *>& effects) {
@@ -715,49 +777,6 @@ void EffectComposer::initializeEffects(std::vector<char *>& effects) {
             }
         }
     }
-    /*
-    std::unique_ptr<Effect> crtEffect = std::make_unique<CRTEffect>(this);
-    result = crtEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding CRTEffect pipeline");
-        effects.push_back(std::move(crtEffect));
-    }
-    
-    std::unique_ptr<Effect> hdrEffect = std::make_unique<HDREffect>(this);
-    result = hdrEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding HDREffect pipeline");
-        effects.push_back(std::move(hdrEffect));
-    }
-    
-    std::unique_ptr<Effect> vividEffect = std::make_unique<VividEffect>(this);
-    result = vividEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding VividEffect pipeline");
-        effects.push_back(std::move(vividEffect));
-    }
-    
-    std::unique_ptr<Effect> animeEffect = std::make_unique<AnimeEffect>(this);
-    result = animeEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding AnimeEffect pipeline");
-        effects.push_back(std::move(animeEffect));
-    }
-    
-    std::unique_ptr<Effect> filmicEffect = std::make_unique<FilmicEffect>(this);
-    result = filmicEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding FilmicEffect pipeline");
-        effects.push_back(std::move(filmicEffect));
-    }
-    
-    std::unique_ptr<Effect> gameClarityEffect = std::make_unique<GameClarityEffect>(this);
-    result = gameClarityEffect->create();
-    if (result == VK_SUCCESS) {
-        printf("Adding GameClarityEffect pipeline");
-        effects.push_back(std::move(gameClarityEffect));
-    }
-    */
 }
 
 std::vector<char *> EffectComposer::parseScreenEffects(const char *effectsList) {

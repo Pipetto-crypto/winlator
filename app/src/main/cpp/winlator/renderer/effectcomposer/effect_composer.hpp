@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -24,16 +25,20 @@ class EffectComposer {
         VkInstance instance;
         VkPhysicalDevice physicalDevice;
         VkQueue queue;
-        VkFence fence;
         VkCommandPool commandPool;
-        VkCommandBuffer commandBuffer;
         VulkanTable dispatchTable;
         DescriptorPoolBuffer poolsBuffer;
+        
+        static constexpr uint32_t ringSize = 2;
+        uint32_t ringPosition = 0;
+        std::array<VkCommandBuffer, ringSize> commandBuffers;
+        std::array<VkFence, ringSize> fences;
+        std::array<VkSemaphore, ringSize> waitSemaphores;
+        std::array<VkSemaphore, ringSize> signalSemaphores;
         
         std::vector<std::unique_ptr<Effect>> effects;
         
         bool initialized = false;
-        std::atomic_bool isOperationPending = false;
         
         bool isAnyEffectEnabled(Drawable *drawable);
         void initializeEffects(std::vector<char *>&);
@@ -50,11 +55,12 @@ class EffectComposer {
         VkDevice device;
         VkDescriptorSetLayout descriptorSetLayout;
         
+        bool isSuitableForColorSwap(Drawable *);
+        
         std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int);
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
-        VulkanTexture* apply(Drawable *);
-        bool isSuitableForColorSwap(Drawable *);
-        bool isPending();
+        
+        std::pair<VulkanTexture *, int> apply(Drawable *, int);
         
         EffectComposer(XServer *xserver, JNIEnv *env);
 };

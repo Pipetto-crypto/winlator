@@ -4,4 +4,6 @@
 
 struct VulkanTable {
     PFN_vkGetFenceFdKHR GetFenceFdKHR;
+    PFN_vkImportSemaphoreFdKHR ImportSemaphoreFdKHR;
+    PFN_vkGetSemaphoreFdKHR GetSemaphoreFdKHR;
 };
