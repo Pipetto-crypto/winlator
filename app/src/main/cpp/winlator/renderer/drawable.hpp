@@ -14,8 +14,8 @@
 struct GLTexture {
     int width;
     int height;
+    AHardwareBuffer *buffer;
     int id;
-    bool isDirty;
     EGLImageKHR eglImage;
     bool sizeChanged;
 };
@@ -80,7 +80,5 @@ struct Drawable {
     std::unique_ptr<ComposerTexture> composerTexture;
     bool isDirectContent;
     bool isDisplayX;
-    void *data;
     AHardwareBuffer *ahb;
-    int sync_fence;
 };

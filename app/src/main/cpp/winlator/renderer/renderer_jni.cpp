@@ -320,7 +320,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
     drawable->glTexture = nullptr;
     drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
     drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
-    drawable->data = nullptr;
     
     jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
     drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);

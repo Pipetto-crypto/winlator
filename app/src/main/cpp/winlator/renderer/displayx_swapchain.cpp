@@ -25,10 +25,11 @@ void SwapchainManager::createSwapchain(uint8_t id, std::shared_ptr<Window> windo
         drawable->id = window->id;
         drawable->width = window->width;
         drawable->height = window->height;
-        drawable->data = nullptr;
+        
         AHardwareBuffer_recvHandleFromUnixSocket(fd, &drawable->ahb);
         AHardwareBuffer_Desc outDesc{};
         AHardwareBuffer_describe(drawable->ahb, &outDesc);
+        
         drawable->stride = outDesc.stride;
         drawable->format = outDesc.format;
         drawable->isDirectContent = false;

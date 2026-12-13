@@ -86,9 +86,6 @@ class EGLRenderer {
         void renderDrawable(Drawable *, int, int, bool);
         void renderDrawable(GLTexture *, int, float[], bool, bool);
         
-        void updateTextureDrawable(GLTexture *, int, int, void *);
-        std::unique_ptr<GLTexture> allocateTexture(int, int);
-        void reallocateTexture(GLTexture *, int, int);
         void destroyTexture(GLTexture *);
         
         void init();
@@ -117,7 +114,7 @@ class EGLRenderer {
         void setTextureFilter(int);
         
         std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer *);
-        void reallocateTextureDirect(GLTexture *, AHardwareBuffer *);
+        void reallocateTextureDirect(std::unique_ptr<GLTexture>&, AHardwareBuffer *);
         void destroyTexture(std::unique_ptr<GLTexture>);
         
         EGLRenderer(XServer *xserver) {

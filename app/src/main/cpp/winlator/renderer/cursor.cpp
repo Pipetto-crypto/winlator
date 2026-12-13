@@ -32,7 +32,6 @@ CursorManager::CursorManager(XServer *xserver, JNIEnv *env, jobject context) {
     cursorDrawable->format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
     cursorDrawable->width = w;
     cursorDrawable->height = h;
-    cursorDrawable->data = nullptr;
     cursorDrawable->isDirectContent = false;
     cursorDrawable->isDisplayX = false;
             
@@ -92,7 +91,6 @@ void CursorManager::createCursor(JNIEnv *env, jobject cursorObj) {
     drawable->id = env->GetIntField(drawableObj, xserver->jniTable->drawableID);
     drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
     drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
-    drawable->data = nullptr;
     
     drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
     drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
