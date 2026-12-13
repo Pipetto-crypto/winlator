@@ -1,6 +1,7 @@
 #include "effect_composer.hpp"
 
 #include "xserver.hpp"
+#include "egl.hpp"
 
 #include "color_swap_effect.hpp"
 #include "hdr_effect.hpp"
@@ -56,14 +57,6 @@ static bool areLayersPresent() {
     }
     
     return true;
-}
-
-bool EffectComposer::isSuitableForColorSwap(Drawable *drawable) {
-    if (!initialized)
-        return false;
-        
-    return (xserver->isDisplayX() && xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
-           (!xserver->isDisplayX() && xserver->surfaceFormat != drawable->format);
 }
 
 VkResult EffectComposer::createInstance() {
@@ -445,13 +438,7 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
 }
 
 void EffectComposer::destroyVulkanTexture(std::unique_ptr<VulkanTexture> texture, bool release) {
-    VkResult result;
-    
     if (!texture)
-        return;
-    
-    result = vkWaitForFences(device, fences.size(), fences.data(), VK_TRUE, UINT64_MAX);
-    if (result != VK_SUCCESS)
         return;
     
     if (texture->sampler != VK_NULL_HANDLE)
@@ -568,6 +555,24 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     return texture;
 }
 
+std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardwareBuffer *buffer, int width, int height, EGLRenderer *renderer) {
+    auto composerTexture = createComposerTexture(buffer, width, height);
+    if (!composerTexture)
+        return nullptr;
+        
+    for (size_t i = 0; i < composerTexture->staging.size(); i++) {
+        auto *vulkanTexture = composerTexture->staging[i].get();
+        
+        auto glTexture = renderer->allocateTextureDirect(vulkanTexture->buffer);
+        if (!glTexture)
+            return nullptr;
+            
+        composerTexture->glTextureMap[vulkanTexture] = std::move(glTexture);
+    }
+    
+    return composerTexture;
+}
+
 void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture) {
     vkDeviceWaitIdle(device);
     
@@ -602,7 +607,29 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
     destroyVulkanTexture(std::move(composerTexture->base), false);
 }    
 
-bool EffectComposer::isAnyEffectEnabled(Drawable *drawable) {
+void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture, EGLRenderer *renderer) {
+    for (size_t i = 0; i < composerTexture->staging.size(); i++) {
+        auto *vulkanTexture = composerTexture->staging[i].get();
+        
+        auto it = composerTexture->glTextureMap.find(vulkanTexture);
+        if (it == composerTexture->glTextureMap.end())
+            continue;
+        
+        renderer->destroyTexture(std::move(it->second));
+    }
+    
+    destroyComposerTexture(std::move(composerTexture));
+}
+
+bool EffectComposer::isSuitableForColorSwap(Drawable *drawable) {
+    if (!initialized)
+        return false;
+        
+    return (xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
+           (xserver->surfaceFormat != drawable->format);
+}
+
+bool EffectComposer::isAnyEffectEnabled() {
     if (!initialized)
         return false;
     
@@ -611,7 +638,7 @@ bool EffectComposer::isAnyEffectEnabled(Drawable *drawable) {
 
 std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int syncFd) {
     bool isColorSwap = isSuitableForColorSwap(drawable);
-    bool isAnyEffect = isAnyEffectEnabled(drawable);
+    bool isAnyEffect = isAnyEffectEnabled();
     
     if (!isColorSwap && !isAnyEffect)
         return {nullptr, -1};
@@ -724,6 +751,109 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
     return {dstTexture, outFd};
 }
 
+std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRenderer *renderer) {
+    bool isColorSwap = isSuitableForColorSwap(drawable);
+    bool isAnyEffect = isAnyEffectEnabled();
+    
+    if (!isColorSwap && !isAnyEffect)
+        return {nullptr, -1};
+        
+    if (!drawable->composerTexture) {
+        drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height, renderer);
+        if (!drawable->composerTexture) {
+            printf("Failed to create composer texture");
+            return {nullptr, -1};
+        }
+        
+        drawable->composerTexture->sizeChanged = false;
+    }
+    else if (drawable->composerTexture->sizeChanged) {
+        destroyComposerTexture(std::move(drawable->composerTexture), renderer);
+        
+        drawable->composerTexture = createComposerTexture(drawable->ahb, drawable->width, drawable->height, renderer);
+        if (!drawable->composerTexture) {
+            printf("Failed to resize composer texture");
+            return {nullptr, -1};
+        }
+        
+        drawable->composerTexture->sizeChanged = false;
+    }
+    
+    VkFence fence = fences[ringPosition];
+    VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
+    VkSemaphore signalSemaphore = signalSemaphores[ringPosition];
+    
+    vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+    vkResetFences(device, 1, &fence);
+    
+    vkResetCommandBuffer(commandBuffer, 0);
+    
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.pNext = nullptr;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    beginInfo.pInheritanceInfo = nullptr;
+    
+    vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    
+    uint32_t pairIndex = 0;
+    uint32_t descriptorIndex = 0;
+    
+    auto srcTexture = drawable->composerTexture->pairings[pairIndex].first;
+    auto dstTexture = drawable->composerTexture->pairings[pairIndex].second;
+    auto descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
+       
+    if (isColorSwap) {
+        auto& colorSwapEffect = effects.front();
+        colorSwapEffect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
+        pairIndex = 1;
+        descriptorIndex = 1;
+    }
+    
+    if (isAnyEffect) {
+        for (size_t i = 1; i < effects.size(); i++) {
+            auto& effect = effects[i];
+            
+            srcTexture = drawable->composerTexture->pairings[pairIndex].first;
+            dstTexture = drawable->composerTexture->pairings[pairIndex].second;
+            descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
+            
+            effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
+            
+            pairIndex = pairIndex == 1 ? 2 : 1;
+            descriptorIndex = descriptorIndex == 1 ? 2 : 1;
+        }
+    }
+    
+    vkEndCommandBuffer(commandBuffer);
+    
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.pNext = nullptr;
+    submitInfo.waitSemaphoreCount = 0;
+    submitInfo.pWaitSemaphores = nullptr;
+    submitInfo.pWaitDstStageMask = nullptr;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &commandBuffer;
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &signalSemaphore;
+    
+    vkQueueSubmit(queue, 1, &submitInfo, fence);
+    
+    VkSemaphoreGetFdInfoKHR fdInfo{};
+    fdInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR;
+    fdInfo.semaphore = signalSemaphore;
+    fdInfo.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+
+    int outFd = -1;
+    dispatchTable.GetSemaphoreFdKHR(device, &fdInfo, &outFd);
+    
+    ringPosition = (ringPosition + 1) % ringSize;
+    
+    auto& glTexture = drawable->composerTexture->glTextureMap[dstTexture];
+    return {glTexture.get(), outFd};
+}
+
 void EffectComposer::initializeEffects(std::vector<char *>& effects) {
     VkResult result;
     
@@ -792,6 +922,8 @@ std::vector<char *> EffectComposer::parseScreenEffects(const char *effectsList) 
 }
 
 void EffectComposer::reloadEffects(JNIEnv *env) {
+    auto lock = xserver->windowLock.lock();
+    
     vkDeviceWaitIdle(device);
     
     if (effects.size() > 1)

@@ -17,6 +17,7 @@
 #include "vulkan.hpp"
 
 class XServer;
+class EGLRenderer;
 
 class EffectComposer {
     private:
@@ -29,6 +30,8 @@ class EffectComposer {
         VulkanTable dispatchTable;
         DescriptorPoolBuffer poolsBuffer;
         
+        bool initialized = false;
+        
         static constexpr uint32_t ringSize = 2;
         uint32_t ringPosition = 0;
         std::array<VkCommandBuffer, ringSize> commandBuffers;
@@ -37,10 +40,9 @@ class EffectComposer {
         std::array<VkSemaphore, ringSize> signalSemaphores;
         
         std::vector<std::unique_ptr<Effect>> effects;
+        bool isAnyEffectEnabled();
+        bool isSuitableForColorSwap(Drawable *);
         
-        bool initialized = false;
-        
-        bool isAnyEffectEnabled(Drawable *drawable);
         void initializeEffects(std::vector<char *>&);
         std::vector<char *> parseScreenEffects(const char *);
         
@@ -55,12 +57,15 @@ class EffectComposer {
         VkDevice device;
         VkDescriptorSetLayout descriptorSetLayout;
         
-        bool isSuitableForColorSwap(Drawable *);
-        
         std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int);
+        std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int, EGLRenderer *);
+        
         void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
+        void destroyComposerTexture(std::unique_ptr<ComposerTexture>, EGLRenderer *);
         
         std::pair<VulkanTexture *, int> apply(Drawable *, int);
+        std::pair<GLTexture *, int> apply(Drawable *, EGLRenderer *);
+        
         void reloadEffects(JNIEnv *env);
         
         EffectComposer(XServer *xserver, JNIEnv *env);

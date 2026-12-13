@@ -427,10 +427,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(jint srcDrawab
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeReloadEffects(JNIEnv *env, jclass obj) {
-    auto lock = xserver->windowLock.lock();
-    
     xserver->effectComposer->reloadEffects(env);
     
     if (xserver->isDisplayX())
         xserver->displayX->refreshScreen();
+    else 
+        xserver->renderer->requestRenderer();
 }

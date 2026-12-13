@@ -1,6 +1,7 @@
 #include "egl.hpp"
 
 #include "xserver.hpp"
+#include "effect_composer.hpp"
 
 #define LOG_TAG "EGLRenderer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
@@ -365,10 +366,31 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         drawable->glTexture->isDirty = false;
     }    
     
-    if (drawable->glTexture) {
-        XForm::set(tmpXForm1, x, y, drawable->width, drawable->height);
+    auto *glTexture = drawable->glTexture.get();
+    bool swapColors = !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+    int syncFd = -1;
+    
+    if (isWindow) {
+        auto effect = xserver->effectComposer->apply(drawable, this);
+        if (effect.first) {
+            glTexture = effect.first;
+            syncFd = effect.second;
+            swapColors = false;
+        }
+    }    
+        
+    if (glTexture) {
+        XForm::set(tmpXForm1, x, y, glTexture->width, glTexture->height);
         XForm::multiply(tmpXForm1, tmpXForm1, tmpXForm2);
-        renderDrawable(drawable->glTexture.get(), 6, tmpXForm1, isWindow, !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
+        
+        if (syncFd > -1) {
+            EGLint attribs[] = { EGL_SYNC_NATIVE_FENCE_FD_ANDROID, syncFd, EGL_NONE };
+            EGLSyncKHR sync = eglCreateSyncKHR(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
+            eglWaitSyncKHR(display, sync, 0);
+            eglDestroySyncKHR(display, sync);
+        }
+        
+        renderDrawable(glTexture, 6, tmpXForm1, isWindow, swapColors);
     }
 }
 
@@ -537,6 +559,12 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
         eglDestroyImageKHR(display, texture->eglImage);
         return nullptr;
     }
+    
+    AHardwareBuffer_Desc outDesc{};
+    AHardwareBuffer_describe(hardwareBuffer, &outDesc);
+    
+    texture->width = outDesc.width;
+    texture->height = outDesc.height;
 
     glBindTexture(GL_TEXTURE_2D, 0);
     
@@ -561,6 +589,9 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTexture(int width, int height) {
 
     glBindTexture(GL_TEXTURE_2D, 0);
     
+    texture->width = width;
+    texture->height = height;
+    
     return texture;
 }
 
@@ -569,6 +600,9 @@ void EGLRenderer::reallocateTexture(GLTexture *texture, int width, int height) {
     glBindTexture(GL_TEXTURE_2D, texture->id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
     glBindTexture(GL_TEXTURE_2D, 0);
+    
+    texture->width = width;
+    texture->height = height;
 }
 
 void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer) {
@@ -601,6 +635,12 @@ void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* h
         destroyTexture(texture);
         return;
     }
+    
+    AHardwareBuffer_Desc outDesc{};
+    AHardwareBuffer_describe(hardwareBuffer, &outDesc);
+    
+    texture->width = outDesc.width;
+    texture->height = outDesc.height;
 
     glBindTexture(GL_TEXTURE_2D, 0);
 }

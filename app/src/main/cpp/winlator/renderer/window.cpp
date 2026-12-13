@@ -249,6 +249,9 @@ void WindowManager::destroyWindow(std::shared_ptr<Window> window) {
     else {
         xserver->renderer->queueEvent([this, destroyedWindows] { 
             for (const auto& window : destroyedWindows) {
+                if (window->drawable && window->drawable->composerTexture)
+                    xserver->effectComposer->destroyComposerTexture(std::move(window->drawable->composerTexture), xserver->renderer);
+                    
                 if (window->drawable && window->drawable->glTexture)
                     xserver->renderer->destroyTexture(std::move(window->drawable->glTexture));
             }    

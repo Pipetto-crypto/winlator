@@ -3,6 +3,7 @@
 #include <mutex>
 #include <vector>
 #include <array>
+#include <unordered_map>
 
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
@@ -11,6 +12,8 @@
 #include <EGL/eglext.h>
 
 struct GLTexture {
+    int width;
+    int height;
     int id;
     bool isDirty;
     EGLImageKHR eglImage;
@@ -63,6 +66,8 @@ struct ComposerTexture {
     std::array<std::unique_ptr<VulkanTexture>, 2> staging;
     std::array<VkDescriptorSet, 3> descriptorSets;
     std::array<std::pair<VulkanTexture *, VulkanTexture *>, 3> pairings;
+    
+    std::unordered_map<VulkanTexture *, std::unique_ptr<GLTexture>> glTextureMap;
 };
 
 struct Drawable { 

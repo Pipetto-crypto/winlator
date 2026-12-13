@@ -85,11 +85,10 @@ class EGLRenderer {
         void renderCursor();
         void renderDrawable(Drawable *, int, int, bool);
         void renderDrawable(GLTexture *, int, float[], bool, bool);
+        
         void updateTextureDrawable(GLTexture *, int, int, void *);
         std::unique_ptr<GLTexture> allocateTexture(int, int);
-        std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer *);
         void reallocateTexture(GLTexture *, int, int);
-        void reallocateTextureDirect(GLTexture *, AHardwareBuffer *);
         void destroyTexture(GLTexture *);
         
         void init();
@@ -112,11 +111,14 @@ class EGLRenderer {
         void updateWindowPosition(Window *);
         void queueEvent(std::function<void()> func);
         void requestRenderer();
-        void destroyTexture(std::unique_ptr<GLTexture>);
         void destroySurface();
         void createSurface(ANativeWindow *);
         void changeSurface(int, int);
         void setTextureFilter(int);
+        
+        std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer *);
+        void reallocateTextureDirect(GLTexture *, AHardwareBuffer *);
+        void destroyTexture(std::unique_ptr<GLTexture>);
         
         EGLRenderer(XServer *xserver) {
             this->xserver = xserver;

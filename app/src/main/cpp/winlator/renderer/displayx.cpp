@@ -1177,6 +1177,8 @@ ContextQueue *DisplayX::getContextQueue() {
 }
 
 void DisplayX::refreshScreen() {
+    auto lock = xserver->windowLock.lock();
+    
     const auto& windowTree = xserver->windowManager->getWindowTree();
     auto& rootWindow = xserver->windowManager->getRootWindowRef();
     
