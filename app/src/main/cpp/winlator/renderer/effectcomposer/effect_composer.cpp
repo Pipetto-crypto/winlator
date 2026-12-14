@@ -294,7 +294,7 @@ static uint32_t pick_memory_index(VkPhysicalDevice physicalDevice, uint32_t memo
     return UINT32_MAX;
 }
 
-std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuffer *buffer, int width, int height, VkImageUsageFlags usage) {
+std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuffer *buffer, int width, int height, int format, VkImageUsageFlags usage) {
     VkResult result;
     
     VkComponentMapping componentsMapping{
@@ -313,22 +313,18 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
     };
     
     std::unique_ptr<VulkanTexture> texture = std::make_unique<VulkanTexture>();
-    texture->buffer = buffer;
-    texture->width = width;
-    texture->height = height;
     
-    VkAndroidHardwareBufferFormatPropertiesANDROID formatProps{};
-    formatProps.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
-
     VkAndroidHardwareBufferPropertiesANDROID ahbProps{};
     ahbProps.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
-    ahbProps.pNext = &formatProps;
-
-    result = vkGetAndroidHardwareBufferPropertiesANDROID(device, texture->buffer, &ahbProps);
-    if (result != VK_SUCCESS) {
-        printf("Failed to query source AHardwareBuffer properties, result %d", result);
-        return nullptr;
-    }
+    ahbProps.pNext = nullptr;
+    
+    if (buffer) {
+        result = vkGetAndroidHardwareBufferPropertiesANDROID(device, buffer, &ahbProps);
+        if (result != VK_SUCCESS) {
+            printf("Failed to query source AHardwareBuffer properties, result %d", result);
+            return nullptr;
+        }
+    }    
     
     VkExternalMemoryImageCreateInfo externalCreateInfo{};
     externalCreateInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
@@ -336,9 +332,9 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
 
     VkImageCreateInfo imageCreateInfo{};
     imageCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageCreateInfo.pNext = &externalCreateInfo;
+    imageCreateInfo.pNext = buffer ? &externalCreateInfo : nullptr;
     imageCreateInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageCreateInfo.format = formatProps.format;
+    imageCreateInfo.format = from_ahardwarebuffer_format(format);
     imageCreateInfo.extent = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
     imageCreateInfo.mipLevels = 1;
     imageCreateInfo.arrayLayers = 1;
@@ -354,21 +350,26 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
         return nullptr;
     }
     
+    VkMemoryRequirements imageMemoryReqs{};
+    
     VkImportAndroidHardwareBufferInfoANDROID importAHB{};
     importAHB.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
-    importAHB.buffer = texture->buffer;
+    importAHB.buffer = buffer;
     
     VkMemoryDedicatedAllocateInfo dedicatedInfo{};
     dedicatedInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
-    dedicatedInfo.pNext = &importAHB;
+    dedicatedInfo.pNext = buffer ? &importAHB : nullptr;
     dedicatedInfo.image = texture->image;
     dedicatedInfo.buffer = nullptr;
-
+    
+    if (!buffer)
+        vkGetImageMemoryRequirements(device, texture->image, &imageMemoryReqs);
+    
     VkMemoryAllocateInfo allocateInfo{};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.pNext = &dedicatedInfo;
-    allocateInfo.allocationSize = ahbProps.allocationSize;
-    allocateInfo.memoryTypeIndex = pick_memory_index(physicalDevice, ahbProps.memoryTypeBits);
+    allocateInfo.allocationSize = buffer ? ahbProps.allocationSize : imageMemoryReqs.size;
+    allocateInfo.memoryTypeIndex = pick_memory_index(physicalDevice, buffer ? ahbProps.memoryTypeBits : imageMemoryReqs.memoryTypeBits);
 
     result = vkAllocateMemory(device, &allocateInfo, nullptr, &texture->memory);
     if (result != VK_SUCCESS) {
@@ -389,7 +390,7 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
     imageViewCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     imageViewCreateInfo.image = texture->image;
     imageViewCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    imageViewCreateInfo.format = formatProps.format;
+    imageViewCreateInfo.format = from_ahardwarebuffer_format(format);
     imageViewCreateInfo.components = componentsMapping;
     imageViewCreateInfo.subresourceRange = subresourceRange;
 
@@ -433,6 +434,9 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
     texture->imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     texture->pipelineStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     texture->accessFlags = static_cast<VkAccessFlagBits>(0);
+    texture->buffer = buffer;
+    texture->width = width;
+    texture->height = height;
     
     return texture;
 }
@@ -463,24 +467,15 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
 
     std::unique_ptr<ComposerTexture> texture = std::make_unique<ComposerTexture>();
     
-    texture->base = createVulkanTexture(buffer, width, height, VK_IMAGE_USAGE_SAMPLED_BIT);
-    if (!texture->base)
-        return nullptr;
-    
     AHardwareBuffer_Desc outDesc{};
     AHardwareBuffer_describe(buffer, &outDesc);
     
-    for (size_t i = 0; i < texture->staging.size(); i++) {
-        AHardwareBuffer *hardwareBuffer;
-        
-        res = AHardwareBuffer_allocate(&outDesc, &hardwareBuffer);
-        if (res != 0) {
-            printf("Failed to allocate destination AHardwareBuffer, result %d", res);
-            destroyComposerTexture(std::move(texture));
-            return nullptr;
-        }
+    texture->base = createVulkanTexture(buffer, width, height, outDesc.format, VK_IMAGE_USAGE_SAMPLED_BIT);
+    if (!texture->base)
+        return nullptr;
     
-        texture->staging[i] = createVulkanTexture(hardwareBuffer, width, height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+    for (size_t i = 0; i < texture->staging.size(); i++) {
+        texture->staging[i] = createVulkanTexture(nullptr, width, height, outDesc.format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
         if (!texture->staging[i]) {
             destroyComposerTexture(std::move(texture));
             return nullptr;
@@ -497,7 +492,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
             return nullptr;
         }
     
-        texture->output[i] = createVulkanTexture(hardwareBuffer, width, height, VK_IMAGE_USAGE_STORAGE_BIT);
+        texture->output[i] = createVulkanTexture(hardwareBuffer, width, height, outDesc.format, VK_IMAGE_USAGE_STORAGE_BIT);
         if (!texture->output[i]) {
             destroyComposerTexture(std::move(texture));
             return nullptr;
@@ -701,7 +696,7 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
     }
     
     for (size_t i = 0; i < composerTexture->staging.size(); i++)
-        destroyVulkanTexture(std::move(composerTexture->staging[i]), true);
+        destroyVulkanTexture(std::move(composerTexture->staging[i]), false);
     
     destroyVulkanTexture(std::move(composerTexture->base), false);
 }    

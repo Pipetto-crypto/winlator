@@ -50,7 +50,7 @@ class EffectComposer {
         VkResult pickPhysicalDevice();
         VkResult createDevice();
         
-        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, VkImageUsageFlags);
+        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, int, VkImageUsageFlags);
         void destroyVulkanTexture(std::unique_ptr<VulkanTexture>, bool);
         
   public:      
