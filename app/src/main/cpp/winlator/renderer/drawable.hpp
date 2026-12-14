@@ -63,11 +63,46 @@ struct VulkanTexture {
 struct ComposerTexture {
     bool sizeChanged;
     std::unique_ptr<VulkanTexture> base;
+    
+    uint32_t currentStaging = 0;
     std::array<std::unique_ptr<VulkanTexture>, 2> staging;
-    std::array<VkDescriptorSet, 3> descriptorSets;
-    std::array<std::pair<VulkanTexture *, VulkanTexture *>, 3> pairings;
+    std::array<VkDescriptorSet, 4> stagingSets;
+    
+    uint32_t currentOutput = 0;
+    std::array<std::unique_ptr<VulkanTexture>, 2> output;
+    std::array<VkDescriptorSet, 6> outputSets;
     
     std::unordered_map<VulkanTexture *, std::unique_ptr<GLTexture>> glTextureMap;
+    
+    VulkanTexture* getStaging() {
+        auto *texture = staging[currentStaging].get();
+        currentStaging ^= 1;
+        return texture;
+    }
+    
+    VkDescriptorSet getStagingSet(VulkanTexture *src) {
+        if (src == base.get())
+            return stagingSets[currentStaging];
+        else if (src == staging[0].get())
+            return stagingSets[3];
+        else    
+            return stagingSets[4];        
+    }
+    
+    VulkanTexture* getOutput() {
+        auto *texture = output[currentOutput].get();
+        currentOutput ^= 1;
+        return texture;
+    }
+    
+    VkDescriptorSet getOutputSet(VulkanTexture *src) {
+        if (src == base.get())
+            return outputSets[currentOutput];
+        else if (src == staging[0].get())
+            return outputSets[currentOutput + 2];
+        else
+            return outputSets[currentOutput + 4];                
+    }
 };
 
 struct Drawable { 

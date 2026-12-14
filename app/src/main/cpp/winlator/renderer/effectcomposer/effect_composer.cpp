@@ -294,7 +294,7 @@ static uint32_t pick_memory_index(VkPhysicalDevice physicalDevice, uint32_t memo
     return UINT32_MAX;
 }
 
-std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuffer *buffer, int width, int height, bool inputOutput) {
+std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuffer *buffer, int width, int height, VkImageUsageFlags usage) {
     VkResult result;
     
     VkComponentMapping componentsMapping{
@@ -344,7 +344,7 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
     imageCreateInfo.arrayLayers = 1;
     imageCreateInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageCreateInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageCreateInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (inputOutput ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
+    imageCreateInfo.usage = usage;
     imageCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -463,7 +463,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
 
     std::unique_ptr<ComposerTexture> texture = std::make_unique<ComposerTexture>();
     
-    texture->base = createVulkanTexture(buffer, width, height, false);
+    texture->base = createVulkanTexture(buffer, width, height, VK_IMAGE_USAGE_SAMPLED_BIT);
     if (!texture->base)
         return nullptr;
     
@@ -480,14 +480,31 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
             return nullptr;
         }
     
-        texture->staging[i] = createVulkanTexture(hardwareBuffer, width, height, true);
+        texture->staging[i] = createVulkanTexture(hardwareBuffer, width, height, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
         if (!texture->staging[i]) {
             destroyComposerTexture(std::move(texture));
             return nullptr;
         }    
     }
     
-    for (size_t i = 0; i < texture->descriptorSets.size(); i++) {
+    for (size_t i = 0; i < texture->output.size(); i++) {
+        AHardwareBuffer *hardwareBuffer;
+        
+        res = AHardwareBuffer_allocate(&outDesc, &hardwareBuffer);
+        if (res != 0) {
+            printf("Failed to allocate destination AHardwareBuffer, result %d", res);
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }
+    
+        texture->output[i] = createVulkanTexture(hardwareBuffer, width, height, VK_IMAGE_USAGE_STORAGE_BIT);
+        if (!texture->output[i]) {
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }    
+    }
+    
+    for (size_t i = 0; i < texture->stagingSets.size(); i++) {
         auto descriptorPool = poolsBuffer.findFreePool(device);
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
@@ -496,27 +513,48 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         descriptorSetAllocateInfo.descriptorSetCount = 1;
         descriptorSetAllocateInfo.pSetLayouts = &descriptorSetLayout;
 
-        result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->descriptorSets[i]);
+        result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->stagingSets[i]);
         if (result != VK_SUCCESS) {
             printf("Failed to allocate descriptor sets, result %d", result);
             destroyComposerTexture(std::move(texture));
             return nullptr;
         }
         
-        poolsBuffer.addDescriptorBinding(texture->descriptorSets[i], descriptorPool);
+        poolsBuffer.addDescriptorBinding(texture->stagingSets[i], descriptorPool);
     }
     
-    texture->pairings = {{
+    for (size_t i = 0; i < texture->outputSets.size(); i++) {
+        auto descriptorPool = poolsBuffer.findFreePool(device);
+
+        VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
+        descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
+        descriptorSetAllocateInfo.descriptorSetCount = 1;
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorSetLayout;
+
+        result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->outputSets[i]);
+        if (result != VK_SUCCESS) {
+            printf("Failed to allocate descriptor sets, result %d", result);
+            destroyComposerTexture(std::move(texture));
+            return nullptr;
+        }
+        
+        poolsBuffer.addDescriptorBinding(texture->outputSets[i], descriptorPool);
+    }
+    
+    std::array<std::pair<VulkanTexture *, VulkanTexture *>, 4> stagingPairs = {{
         {texture->base.get(), texture->staging[0].get()},
+        {texture->base.get(), texture->staging[1].get()},
         {texture->staging[0].get(), texture->staging[1].get()},
         {texture->staging[1].get(), texture->staging[0].get()}
     }};
     
     int index = 0;
     
-    for (auto &pair : texture->pairings) {
+    for (auto &pair : stagingPairs) {
         auto src = pair.first;
         auto dst = pair.second;
+        auto descriptorSet = texture->stagingSets[index];
         
         VkDescriptorImageInfo srcImageInfo{};
         srcImageInfo.sampler = src->sampler;
@@ -530,14 +568,14 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         VkWriteDescriptorSet descWrites[2]{};
 
         descWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        descWrites[0].dstSet = texture->descriptorSets[index];
+        descWrites[0].dstSet = descriptorSet;
         descWrites[0].dstBinding = 0;
         descWrites[0].descriptorCount = 1;
         descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         descWrites[0].pImageInfo = &srcImageInfo;
 
         descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        descWrites[1].dstSet = texture->descriptorSets[index];
+        descWrites[1].dstSet = descriptorSet;
         descWrites[1].dstBinding = 1;
         descWrites[1].descriptorCount = 1;
         descWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -545,9 +583,59 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
 
         vkUpdateDescriptorSets(device, 2, descWrites, 0, nullptr);
         
-        auto pool = poolsBuffer.getPoolForSet(texture->descriptorSets[index]);
-        pool->addBindedImage(src->image);
-        pool->addBindedImage(dst->image);
+        auto pool = poolsBuffer.getPoolForSet(descriptorSet);
+        pool->addImageBind(descriptorSet, src->image);
+        pool->addImageBind(descriptorSet, dst->image);
+    
+        index++;
+    }
+    
+    std::array<std::pair<VulkanTexture *, VulkanTexture *>, 6> outputPairs = {{
+        {texture->base.get(), texture->output[0].get()},
+        {texture->base.get(), texture->output[1].get()},
+        {texture->staging[0].get(), texture->output[0].get()},
+        {texture->staging[0].get(), texture->output[1].get()},
+        {texture->staging[1].get(), texture->output[0].get()},     
+        {texture->staging[1].get(), texture->output[1].get()},         
+    }};
+    
+    index = 0;
+    
+    for (auto &pair : outputPairs) {
+        auto src = pair.first;
+        auto dst = pair.second;
+        auto descriptorSet = texture->outputSets[index];
+        
+        VkDescriptorImageInfo srcImageInfo{};
+        srcImageInfo.sampler = src->sampler;
+        srcImageInfo.imageView = src->imageView;
+        srcImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+        VkDescriptorImageInfo dstImageInfo{};
+        dstImageInfo.imageView = dst->imageView;
+        dstImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+        VkWriteDescriptorSet descWrites[2]{};
+
+        descWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descWrites[0].dstSet = descriptorSet;
+        descWrites[0].dstBinding = 0;
+        descWrites[0].descriptorCount = 1;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descWrites[0].pImageInfo = &srcImageInfo;
+
+        descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        descWrites[1].dstSet = descriptorSet;
+        descWrites[1].dstBinding = 1;
+        descWrites[1].descriptorCount = 1;
+        descWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        descWrites[1].pImageInfo = &dstImageInfo;
+
+        vkUpdateDescriptorSets(device, 2, descWrites, 0, nullptr);
+        
+        auto pool = poolsBuffer.getPoolForSet(descriptorSet);
+        pool->addImageBind(descriptorSet, src->image);
+        pool->addImageBind(descriptorSet, dst->image);
     
         index++;
     }
@@ -560,8 +648,8 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     if (!composerTexture)
         return nullptr;
         
-    for (size_t i = 0; i < composerTexture->staging.size(); i++) {
-        auto *vulkanTexture = composerTexture->staging[i].get();
+    for (size_t i = 0; i < composerTexture->output.size(); i++) {
+        auto *vulkanTexture = composerTexture->output[i].get();
         
         auto glTexture = renderer->allocateTextureDirect(vulkanTexture->buffer);
         if (!glTexture)
@@ -579,8 +667,8 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
     if (!composerTexture) 
         return;
     
-    for (size_t i = 0; i < composerTexture->descriptorSets.size(); i++) {
-        auto descriptorSet = composerTexture->descriptorSets[i];
+    for (size_t i = 0; i < composerTexture->outputSets.size(); i++) {
+        auto descriptorSet = composerTexture->outputSets[i];
         if (!descriptorSet)
             continue;
         
@@ -588,16 +676,27 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
         if (!descriptorPool)
             continue;
             
-        auto srcImage = composerTexture->pairings[i].first->image;
-        if (srcImage)
-            descriptorPool->removeBindedImage(srcImage);
-        
-        auto dstImage = composerTexture->pairings[i].second->image;
-        if (dstImage)
-            descriptorPool->removeBindedImage(dstImage);
+        descriptorPool->removeBindings(descriptorSet);
         
         poolsBuffer.removeDescriptorBinding(descriptorSet);
+        vkFreeDescriptorSets(device, descriptorPool->handle, 1, &descriptorSet);
+    }
+    
+    for (size_t i = 0; i < composerTexture->output.size(); i++)
+        destroyVulkanTexture(std::move(composerTexture->output[i]), true);
+    
+    for (size_t i = 0; i < composerTexture->stagingSets.size(); i++) {
+        auto descriptorSet = composerTexture->stagingSets[i];
+        if (!descriptorSet)
+            continue;
         
+        auto descriptorPool = poolsBuffer.getPoolForSet(descriptorSet);
+        if (!descriptorPool)
+            continue;
+            
+        descriptorPool->removeBindings(descriptorSet);
+        
+        poolsBuffer.removeDescriptorBinding(descriptorSet);
         vkFreeDescriptorSets(device, descriptorPool->handle, 1, &descriptorSet);
     }
     
@@ -608,8 +707,8 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
 }    
 
 void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture, EGLRenderer *renderer) {
-    for (size_t i = 0; i < composerTexture->staging.size(); i++) {
-        auto *vulkanTexture = composerTexture->staging[i].get();
+    for (size_t i = 0; i < composerTexture->output.size(); i++) {
+        auto *vulkanTexture = composerTexture->output[i].get();
         
         auto it = composerTexture->glTextureMap.find(vulkanTexture);
         if (it == composerTexture->glTextureMap.end())
@@ -664,6 +763,8 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
         drawable->composerTexture->sizeChanged = false;
     }
     
+    auto &composerTexture = drawable->composerTexture;
+    
     VkFence fence = fences[ringPosition];
     VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
     VkSemaphore waitSemaphore = waitSemaphores[ringPosition];
@@ -682,33 +783,26 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
     
     vkBeginCommandBuffer(commandBuffer, &beginInfo);
     
-    uint32_t pairIndex = 0;
-    uint32_t descriptorIndex = 0;
+    VulkanTexture *srcTexture = composerTexture->base.get();
+    VulkanTexture *dstTexture = nullptr;
+    VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
     
-    auto srcTexture = drawable->composerTexture->pairings[pairIndex].first;
-    auto dstTexture = drawable->composerTexture->pairings[pairIndex].second;
-    auto descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
-       
-    if (isColorSwap) {
-        auto& colorSwapEffect = effects.front();
-        colorSwapEffect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
-        pairIndex = 1;
-        descriptorIndex = 1;
-    }
-    
-    if (isAnyEffect) {
-        for (size_t i = 1; i < effects.size(); i++) {
-            auto& effect = effects[i];
-            
-            srcTexture = drawable->composerTexture->pairings[pairIndex].first;
-            dstTexture = drawable->composerTexture->pairings[pairIndex].second;
-            descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
-            
+    for (size_t i = isColorSwap ? 0 : 1; i < effects.size(); i++) {
+        auto& effect = effects[i];
+        
+        if (i == (effects.size() - 1)) {
+            descriptorSet = composerTexture->getOutputSet(srcTexture);
+            dstTexture = composerTexture->getOutput();
             effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
-            
-            pairIndex = pairIndex == 1 ? 2 : 1;
-            descriptorIndex = descriptorIndex == 1 ? 2 : 1;
+            break;
         }
+        
+        descriptorSet = composerTexture->getStagingSet(srcTexture);
+        dstTexture = composerTexture->getStaging();
+            
+        effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
+            
+        srcTexture = dstTexture;
     }
     
     vkEndCommandBuffer(commandBuffer);
@@ -779,6 +873,8 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
         drawable->composerTexture->sizeChanged = false;
     }
     
+    auto &composerTexture = drawable->composerTexture;
+    
     VkFence fence = fences[ringPosition];
     VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
     VkSemaphore signalSemaphore = signalSemaphores[ringPosition];
@@ -796,33 +892,26 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
     
     vkBeginCommandBuffer(commandBuffer, &beginInfo);
     
-    uint32_t pairIndex = 0;
-    uint32_t descriptorIndex = 0;
+    VulkanTexture *srcTexture = composerTexture->base.get();
+    VulkanTexture *dstTexture = nullptr;
+    VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
     
-    auto srcTexture = drawable->composerTexture->pairings[pairIndex].first;
-    auto dstTexture = drawable->composerTexture->pairings[pairIndex].second;
-    auto descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
-       
-    if (isColorSwap) {
-        auto& colorSwapEffect = effects.front();
-        colorSwapEffect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
-        pairIndex = 1;
-        descriptorIndex = 1;
-    }
-    
-    if (isAnyEffect) {
-        for (size_t i = 1; i < effects.size(); i++) {
-            auto& effect = effects[i];
-            
-            srcTexture = drawable->composerTexture->pairings[pairIndex].first;
-            dstTexture = drawable->composerTexture->pairings[pairIndex].second;
-            descriptorSet = drawable->composerTexture->descriptorSets[descriptorIndex];
-            
+    for (size_t i = isColorSwap ? 0 : 1; i < effects.size(); i++) {
+        auto& effect = effects[i];
+        
+        if (i == (effects.size() - 1)) {
+            descriptorSet = composerTexture->getOutputSet(srcTexture);
+            dstTexture = composerTexture->getOutput();
             effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
-            
-            pairIndex = pairIndex == 1 ? 2 : 1;
-            descriptorIndex = descriptorIndex == 1 ? 2 : 1;
+            break;
         }
+        
+        descriptorSet = composerTexture->getStagingSet(srcTexture);
+        dstTexture = composerTexture->getStaging();
+            
+        effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
+            
+        srcTexture = dstTexture;
     }
     
     vkEndCommandBuffer(commandBuffer);
@@ -850,7 +939,7 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
     
     ringPosition = (ringPosition + 1) % ringSize;
     
-    auto& glTexture = drawable->composerTexture->glTextureMap[dstTexture];
+    auto& glTexture = composerTexture->glTextureMap[dstTexture];
     return {glTexture.get(), outFd};
 }
 
