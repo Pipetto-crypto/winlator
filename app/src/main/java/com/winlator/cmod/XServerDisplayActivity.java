@@ -1661,9 +1661,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 envVars.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
             }
         }
-        else {
-            WineD3DConfigDialog.setEnvVars(this, dxwrapperConfig, envVars);
-        }
+        
+        WineD3DConfigDialog.setEnvVars(this, dxwrapperConfig, envVars);
 
         boolean useDRI3 = preferences.getBoolean("use_dri3", true);
         if (!useDRI3) {
