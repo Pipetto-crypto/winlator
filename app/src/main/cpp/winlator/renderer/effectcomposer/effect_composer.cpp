@@ -176,53 +176,6 @@ VkResult EffectComposer::createDevice() {
      
     vkGetDeviceQueue(device, queueIndex, 0, &queue);
     
-    for (size_t i = 0; i < fences.size(); i++) {
-        VkFenceCreateInfo fenceCreateInfo{};
-        fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fenceCreateInfo.pNext = nullptr;
-        fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-
-        result = vkCreateFence(device, &fenceCreateInfo, nullptr, &fences[i]);
-        if (result != VK_SUCCESS) {
-            printf("Failed to create synchronization fence, result %d", result);
-            return result;
-        }
-    }
-    
-    for (size_t i = 0; i < waitSemaphores.size(); i++) {
-        VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
-        externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
-        externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
-    
-        VkSemaphoreCreateInfo semaphoreCreateInfo{};
-        semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
-        semaphoreCreateInfo.flags = 0;
-    
-        result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &waitSemaphores[i]);
-        if (result != VK_SUCCESS) {
-            printf("Failed to create wait semaphore, result %d", result);
-            return result;
-        }
-    }
-    
-    for (size_t i = 0; i < signalSemaphores.size(); i++) {
-        VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
-        externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
-        externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
-    
-        VkSemaphoreCreateInfo semaphoreCreateInfo{};
-        semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
-        semaphoreCreateInfo.flags = 0;
-        
-        result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &signalSemaphores[i]);
-        if (result != VK_SUCCESS) {
-            printf("Failed to create signal semaphore, result %d", result);
-            return result;
-        }
-    }
-    
     VkCommandPoolCreateInfo poolCreateInfo{};
     poolCreateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolCreateInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -231,18 +184,6 @@ VkResult EffectComposer::createDevice() {
     result = vkCreateCommandPool(device, &poolCreateInfo, nullptr, &commandPool);
     if (result != VK_SUCCESS) {
         printf("Failed to create command pool, result %d", result);
-        return result;
-    }
-    
-    VkCommandBufferAllocateInfo allocateInfo{};
-    allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocateInfo.commandPool = commandPool;
-    allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocateInfo.commandBufferCount = commandBuffers.size();
-
-    result = vkAllocateCommandBuffers(device, &allocateInfo, commandBuffers.data());
-    if (result != VK_SUCCESS) {
-        printf("Failed to allocate command buffer, result %d", result);
         return result;
     }
     
@@ -635,6 +576,12 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         index++;
     }
     
+    result = texture->ring.init(device, commandPool);
+    if (result != VK_SUCCESS) {
+        printf("Failed to create sync objects, result %d", result);
+        return nullptr;
+    }
+    
     return texture;
 }
 
@@ -657,7 +604,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
 }
 
 void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture) {
-    vkDeviceWaitIdle(device);
+    composerTexture->ring.waitPending(device);
     
     if (!composerTexture) 
         return;
@@ -699,6 +646,8 @@ void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> com
         destroyVulkanTexture(std::move(composerTexture->staging[i]), false);
     
     destroyVulkanTexture(std::move(composerTexture->base), false);
+    
+    composerTexture->ring.destroy(device, commandPool);
 }    
 
 void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture, EGLRenderer *renderer) {
@@ -760,10 +709,10 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
     
     auto &composerTexture = drawable->composerTexture;
     
-    VkFence fence = fences[ringPosition];
-    VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
-    VkSemaphore waitSemaphore = waitSemaphores[ringPosition];
-    VkSemaphore signalSemaphore = signalSemaphores[ringPosition];
+    VkFence fence = composerTexture->ring.getFence();
+    VkCommandBuffer commandBuffer = composerTexture->ring.getCommandBuffer();
+    VkSemaphore waitSemaphore = composerTexture->ring.getWaitSemaphore();
+    VkSemaphore signalSemaphore = composerTexture->ring.getSignalSemaphore();
     
     vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
     vkResetFences(device, 1, &fence);
@@ -836,7 +785,8 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
     int outFd = -1;
     dispatchTable.GetSemaphoreFdKHR(device, &fdInfo, &outFd);
     
-    ringPosition = (ringPosition + 1) % ringSize;
+    composerTexture->ring.next();
+    
     return {dstTexture, outFd};
 }
 
@@ -870,9 +820,9 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
     
     auto &composerTexture = drawable->composerTexture;
     
-    VkFence fence = fences[ringPosition];
-    VkCommandBuffer commandBuffer = commandBuffers[ringPosition];
-    VkSemaphore signalSemaphore = signalSemaphores[ringPosition];
+    VkFence fence = composerTexture->ring.getFence();
+    VkCommandBuffer commandBuffer = composerTexture->ring.getCommandBuffer();
+    VkSemaphore signalSemaphore = composerTexture->ring.getSignalSemaphore();
     
     vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
     vkResetFences(device, 1, &fence);
@@ -932,7 +882,7 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
     int outFd = -1;
     dispatchTable.GetSemaphoreFdKHR(device, &fdInfo, &outFd);
     
-    ringPosition = (ringPosition + 1) % ringSize;
+    composerTexture->ring.next();
     
     auto& glTexture = composerTexture->glTextureMap[dstTexture];
     return {glTexture.get(), outFd};

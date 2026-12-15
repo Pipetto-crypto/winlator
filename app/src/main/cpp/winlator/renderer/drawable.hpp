@@ -60,6 +60,105 @@ struct VulkanTexture {
     }
 };
 
+struct SyncRing {
+    uint32_t ringPosition = 0;
+    std::array<VkCommandBuffer, 4> commandBuffers;
+    std::array<VkFence, 4> fences;
+    std::array<VkSemaphore, 4> waitSemaphores;
+    VkSemaphore signalSemaphore;
+    
+    VkCommandBuffer getCommandBuffer() {
+        return commandBuffers[ringPosition];
+    }
+    
+    VkFence getFence() {
+        return fences[ringPosition];
+    }
+    
+    VkSemaphore getWaitSemaphore() {
+        return waitSemaphores[ringPosition];
+    }
+    
+    VkSemaphore getSignalSemaphore() {
+        return signalSemaphore;
+    }
+    
+    void next() {
+        ringPosition = (ringPosition + 1) % 4;
+    }
+    
+    VkResult waitPending(VkDevice device) {
+        return vkWaitForFences(device, fences.size(), fences.data(), VK_TRUE, UINT64_MAX);
+    }
+    
+    VkResult init(VkDevice device, VkCommandPool commandPool) {
+        VkResult result;
+        
+        for (size_t i = 0; i < fences.size(); i++) {
+            VkFenceCreateInfo fenceCreateInfo{};
+            fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+            fenceCreateInfo.pNext = nullptr;
+            fenceCreateInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+
+            result = vkCreateFence(device, &fenceCreateInfo, nullptr, &fences[i]);
+            if (result != VK_SUCCESS)
+                return result;
+        }
+    
+        for (size_t i = 0; i < waitSemaphores.size(); i++) {
+            VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
+            externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
+            externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    
+            VkSemaphoreCreateInfo semaphoreCreateInfo{};
+            semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+            semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
+            semaphoreCreateInfo.flags = 0;
+    
+            result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &waitSemaphores[i]);
+            if (result != VK_SUCCESS)
+                return result;
+        }
+    
+        VkExportSemaphoreCreateInfo externalSemaphoreCreateInfo{};
+        externalSemaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
+        externalSemaphoreCreateInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    
+        VkSemaphoreCreateInfo semaphoreCreateInfo{};
+        semaphoreCreateInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        semaphoreCreateInfo.pNext = &externalSemaphoreCreateInfo;
+        semaphoreCreateInfo.flags = 0;
+        
+        result = vkCreateSemaphore(device, &semaphoreCreateInfo, nullptr, &signalSemaphore);
+        if (result != VK_SUCCESS) 
+            return result;
+            
+        VkCommandBufferAllocateInfo allocateInfo{};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocateInfo.commandPool = commandPool;
+        allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocateInfo.commandBufferCount = commandBuffers.size();
+
+        result = vkAllocateCommandBuffers(device, &allocateInfo, commandBuffers.data());
+        if (result != VK_SUCCESS)
+            return result;
+        
+        return VK_SUCCESS;    
+    }
+    
+    void destroy(VkDevice device, VkCommandPool commandPool) {
+        vkFreeCommandBuffers(device, commandPool, commandBuffers.size(), commandBuffers.data());
+        
+        for (size_t i = 0; i < fences.size(); i++)
+            vkDestroyFence(device, fences[i], nullptr);
+           
+        for (size_t i = 0; i < waitSemaphores.size(); i++)
+            vkDestroySemaphore(device, waitSemaphores[i], nullptr);
+        
+        vkDestroySemaphore(device, signalSemaphore, nullptr);            
+    }
+};
+
 struct ComposerTexture {
     bool sizeChanged;
     std::unique_ptr<VulkanTexture> base;
@@ -103,6 +202,8 @@ struct ComposerTexture {
         else
             return outputSets[currentOutput + 4];                
     }
+    
+    SyncRing ring;
 };
 
 struct Drawable { 

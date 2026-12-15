@@ -32,13 +32,6 @@ class EffectComposer {
         
         bool initialized = false;
         
-        static constexpr uint32_t ringSize = 2;
-        uint32_t ringPosition = 0;
-        std::array<VkCommandBuffer, ringSize> commandBuffers;
-        std::array<VkFence, ringSize> fences;
-        std::array<VkSemaphore, ringSize> waitSemaphores;
-        std::array<VkSemaphore, ringSize> signalSemaphores;
-        
         std::vector<std::unique_ptr<Effect>> effects;
         bool isAnyEffectEnabled();
         bool isSuitableForColorSwap(Drawable *);
