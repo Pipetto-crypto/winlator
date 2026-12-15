@@ -639,8 +639,8 @@ bool EffectComposer::isSuitableForColorSwap(Drawable *drawable) {
     if (!initialized)
         return false;
         
-    return (xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
-           (xserver->surfaceFormat != drawable->format);
+    return (xserver->isDisplayX() && xserver->surfaceFormat == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && !drawable->isDirectContent && !drawable->isDisplayX) ||
+           (xserver->isDisplayX() && xserver->surfaceFormat != drawable->format);
 }
 
 bool EffectComposer::isAnyEffectEnabled() {

@@ -494,7 +494,6 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         if (effect.first) {
             glTexture = effect.first;
             syncFd = effect.second;
-            swapColors = false;
         }
     }    
         
