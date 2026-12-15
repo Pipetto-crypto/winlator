@@ -14,7 +14,7 @@
 #define LOG_TAG "EffectComposer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
-static bool enable_validation = true;
+static bool enable_validation = false;
 
 static const std::vector<const char *> layerNames = {
     "VK_LAYER_KHRONOS_validation"

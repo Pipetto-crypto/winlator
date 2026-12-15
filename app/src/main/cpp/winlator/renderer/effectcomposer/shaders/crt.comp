@@ -1,3 +1,4 @@
+
 #version 450
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
@@ -12,72 +13,38 @@ layout(push_constant) uniform Registers {
     int dstHeight;
 } registers;
 
-ivec2 getCoord() {
-    int x = int(gl_WorkGroupID.x * 16 + gl_LocalInvocationID.x);
-    int y = int(gl_WorkGroupID.y * 16 + gl_LocalInvocationID.y);
-    return ivec2(x, y);
-}
-
-bool validCoord(ivec2 coord) {
-    return !any(greaterThanEqual(coord, ivec2(registers.srcWidth, registers.srcHeight)));
-}
-
-float luma(vec3 c) {
-    return dot(c, vec3(0.2126, 0.7152, 0.0722));
-}
-
-vec3 saturation(vec3 c, float amount) {
-    float y = luma(c);
-    return clamp(mix(vec3(y), c, amount), 0.0, 1.0);
-}
-
-vec3 contrast(vec3 c, float amount) {
-    return clamp((c - 0.5) * amount + 0.5, 0.0, 1.0);
-}
-
-vec3 aces(vec3 c) {
-    c = max(c, vec3(0.0));
-    const float a = 2.51;
-    const float b = 0.03;
-    const float d = 0.59;
-    const float e = 0.14;
-    const float f = 2.43;
-    return clamp((c * (a * c + b)) / (c * (f * c + d) + e), 0.0, 1.0);
-}
+const float ca_amount = 1.0025;
+const float scanline_intensity_x = 0.125;
+const float scanline_intensity_y = 0.375;
+const float scanline_size = 1024.0;
 
 void main() {
-    ivec2 coord = getCoord();
-    if (!validCoord(coord)) return;
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
 
-    vec2 size = vec2(registers.srcWidth, registers.srcHeight);
-    vec2 q = (vec2(coord) + 0.5) / size * 2.0 - 1.0;
-
-    vec2 d = q * (1.0 + q.yx * q.yx * vec2(0.03, 0.05));
-    if (any(greaterThan(abs(d), vec2(1.0)))) {
-        imageStore(dstImage, coord, vec4(0.0, 0.0, 0.0, 1.0));
+    if (coord.x >= registers.dstWidth || coord.y >= registers.dstHeight)
         return;
-    }
 
-    ivec2 maxP = ivec2(size) - 1;
-    ivec2 p = clamp(ivec2((d * 0.5 + 0.5) * size), ivec2(0), maxP);
+    vec2 uv = (vec2(coord) + 0.5) / vec2(registers.dstWidth, registers.dstHeight);
 
-    ivec2 off = ivec2(2, 0);
-    vec3 c;
-    c.r = texelFetch(uTexture, clamp(p + off, ivec2(0), maxP), 0).r;
-    c.g = texelFetch(uTexture, p, 0).g;
-    c.b = texelFetch(uTexture, clamp(p - off, ivec2(0), maxP), 0).b;
+    vec2 uvR = (uv - 0.5) * ca_amount + 0.5;
+    vec2 uvB = (uv - 0.5) / ca_amount + 0.5;
 
-    float wave = 0.5 + 0.5 * cos(float(coord.y) * 1.5707963);
-    c *= mix(0.55, 1.0, wave);
+    ivec2 srcCoord = ivec2(uv * vec2(registers.srcWidth, registers.srcHeight));
+    ivec2 srcCoordR = ivec2(uvR * vec2(registers.srcWidth, registers.srcHeight));
+    ivec2 srcCoordB = ivec2(uvB * vec2(registers.srcWidth, registers.srcHeight));
 
-    vec3 mask = vec3(0.7);
-    mask[coord.x % 3] = 1.0;
-    c *= mask;
+    srcCoord = clamp(srcCoord, ivec2(0), ivec2(registers.srcWidth - 1, registers.srcHeight - 1));
+    srcCoordR = clamp(srcCoordR, ivec2(0), ivec2(registers.srcWidth - 1, registers.srcHeight - 1));
+    srcCoordB = clamp(srcCoordB, ivec2(0), ivec2(registers.srcWidth - 1, registers.srcHeight - 1));
 
-    c *= clamp(1.0 - dot(q, q) * 0.22, 0.0, 1.0);
+    vec4 finalColor = texelFetch(uTexture, srcCoord, 0);
 
-    c = saturation(c * 1.35, 1.15);
-    c = contrast(c, 1.1);
+    finalColor.rgb = vec3(texelFetch(uTexture, srcCoordR, 0).r, finalColor.g, texelFetch(uTexture, srcCoordB, 0).b);
 
-    imageStore(dstImage, coord, vec4(c, 1.0));
+    float scanlineX = abs(sin(uv.x * scanline_size) * 0.5 * scanline_intensity_x);
+    float scanlineY = abs(sin(uv.y * scanline_size) * 0.5 * scanline_intensity_y);
+
+    finalColor.rgb = mix(finalColor.rgb, vec3(0.0), scanlineX + scanlineY);
+
+    imageStore(dstImage, coord, finalColor);
 }
