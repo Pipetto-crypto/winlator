@@ -190,7 +190,7 @@ VkResult EffectComposer::createDevice() {
     VkDescriptorSetLayoutBinding bindings[] = {
         {
             .binding = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
             .descriptorCount = 1,
             .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
             .pImmutableSamplers = nullptr
@@ -344,34 +344,6 @@ std::unique_ptr<VulkanTexture> EffectComposer::createVulkanTexture(AHardwareBuff
         return nullptr;
     }
     
-    
-    VkSamplerCreateInfo samplerCreateInfo{};
-    samplerCreateInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    samplerCreateInfo.pNext = nullptr;
-    samplerCreateInfo.flags = 0;
-    samplerCreateInfo.magFilter = VK_FILTER_NEAREST;
-    samplerCreateInfo.minFilter = VK_FILTER_NEAREST;
-    samplerCreateInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    samplerCreateInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerCreateInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerCreateInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerCreateInfo.mipLodBias = 0.0f;
-    samplerCreateInfo.anisotropyEnable = VK_FALSE;
-    samplerCreateInfo.compareEnable = VK_FALSE;
-    samplerCreateInfo.minLod = 0.0f;
-    samplerCreateInfo.maxLod = 0.0f;
-    samplerCreateInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-    samplerCreateInfo.unnormalizedCoordinates = VK_TRUE;
-    
-    result = vkCreateSampler(device, &samplerCreateInfo, nullptr, &texture->sampler);
-    if (result != VK_SUCCESS) {
-        printf("Failed to create srcImage sampler, result %d\n", result);
-        vkFreeMemory(device, texture->memory, nullptr);
-        vkDestroyImageView(device, texture->imageView, nullptr);
-        vkDestroyImage(device, texture->image, nullptr);
-        return nullptr;
-    }
-    
     texture->imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     texture->pipelineStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     texture->accessFlags = static_cast<VkAccessFlagBits>(0);
@@ -386,9 +358,6 @@ void EffectComposer::destroyVulkanTexture(std::unique_ptr<VulkanTexture> texture
     if (!texture)
         return;
     
-    if (texture->sampler != VK_NULL_HANDLE)
-        vkDestroySampler(device, texture->sampler, nullptr);
-        
     if (texture->memory != VK_NULL_HANDLE) 
         vkFreeMemory(device, texture->memory, nullptr);
         
@@ -493,11 +462,12 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         auto descriptorSet = texture->stagingSets[index];
         
         VkDescriptorImageInfo srcImageInfo{};
-        srcImageInfo.sampler = src->sampler;
+        srcImageInfo.sampler = nullptr;
         srcImageInfo.imageView = src->imageView;
         srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
         VkDescriptorImageInfo dstImageInfo{};
+        dstImageInfo.sampler = nullptr;
         dstImageInfo.imageView = dst->imageView;
         dstImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
@@ -507,7 +477,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         descWrites[0].dstSet = descriptorSet;
         descWrites[0].dstBinding = 0;
         descWrites[0].descriptorCount = 1;
-        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         descWrites[0].pImageInfo = &srcImageInfo;
 
         descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -543,11 +513,12 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         auto descriptorSet = texture->outputSets[index];
         
         VkDescriptorImageInfo srcImageInfo{};
-        srcImageInfo.sampler = src->sampler;
+        srcImageInfo.sampler = nullptr;
         srcImageInfo.imageView = src->imageView;
         srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
         VkDescriptorImageInfo dstImageInfo{};
+        dstImageInfo.sampler = nullptr;
         dstImageInfo.imageView = dst->imageView;
         dstImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
@@ -557,7 +528,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         descWrites[0].dstSet = descriptorSet;
         descWrites[0].dstBinding = 0;
         descWrites[0].descriptorCount = 1;
-        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         descWrites[0].pImageInfo = &srcImageInfo;
 
         descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;

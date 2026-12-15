@@ -5,7 +5,7 @@ void DescriptorPoolBuffer::addNew(VkDevice device) {
     descriptorPool->maxSize = 1024;
                 
     VkDescriptorPoolSize descSizes[2];
-    descSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    descSizes[0].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     descSizes[0].descriptorCount = descriptorPool->maxSize;
     descSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     descSizes[1].descriptorCount = descriptorPool->maxSize;
