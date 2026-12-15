@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
 import com.winlator.cmod.renderer.GPUImage;
@@ -277,4 +278,6 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     public native void nativeSetCompositeRedirected(int windowId, boolean redirected);
     @CriticalNative
     public native static void nativeCompositeRedirect(int srcDrawableId, int dstDrawableId, short dstX, short dstY);
+    @FastNative
+    public native static void nativeReloadEffects();
 }

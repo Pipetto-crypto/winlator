@@ -320,7 +320,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
     drawable->glTexture = nullptr;
     drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
     drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
-    drawable->data = nullptr;
     
     jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
     drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
@@ -423,4 +422,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(jint srcDrawab
         xserver->windowManager->changeZOrder(1, srcWindow->shared_from_this(), nullptr);
         xserver->renderer->queueEvent([]{ xserver->renderer->updateScene(); });
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_nativeReloadEffects(JNIEnv *env, jclass obj) {
+    xserver->effectComposer->reloadEffects(env);
+    
+    if (xserver->isDisplayX())
+        xserver->displayX->refreshScreen();
+    else 
+        xserver->renderer->requestRenderer();
 }

@@ -1,136 +1,65 @@
 #pragma once
 
+#include <array>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
+#include <memory>
 
 #include <android/log.h>
 #include <android/hardware_buffer.h>
 
+#include <jni.h>
+
 #include "drawable.hpp"
+#include "effect.hpp"
+#include "effect_composer_pool.hpp"
 #include "vulkan.hpp"
+
+class XServer;
+class EGLRenderer;
 
 class EffectComposer {
     private:
-        struct PushConstants {
-            int width;
-            int height;
-        };
-        
-        struct DescriptorPool {
-            VkDescriptorPool handle;
-            uint32_t maxSize;
-            std::unordered_set<VkImage> bindedImages;
-            
-            bool isFull() {
-                return bindedImages.size() >= maxSize;
-            }
-            
-            void addBindedImage(VkImage image) {
-                bindedImages.insert(image);
-            }
-            
-            void removeBindedImage(VkImage image) {
-                bindedImages.erase(image);
-            }
-        };
-        
-        class DescriptorPoolBuffer {
-            private: 
-                std::vector<std::shared_ptr<DescriptorPool>> pools;
-                std::unordered_map<VkDescriptorSet, DescriptorPool *> bindedSets;
-            
-            public:
-                void addNew(VkDevice device) {
-                    auto descriptorPool = std::make_shared<DescriptorPool>();
-                    descriptorPool->maxSize = 1024;
-                
-                    VkDescriptorPoolSize descSizes[2];
-                    descSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    descSizes[0].descriptorCount = descriptorPool->maxSize;
-                    descSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-                    descSizes[1].descriptorCount = descriptorPool->maxSize;
-                
-                    VkDescriptorPoolCreateInfo createInfo{};
-                    createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-                    createInfo.pNext = nullptr;
-                    createInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-                    createInfo.maxSets = descriptorPool->maxSize;
-                    createInfo.poolSizeCount = 2;
-                    createInfo.pPoolSizes = descSizes;
-                
-                    vkCreateDescriptorPool(device, &createInfo, nullptr, &descriptorPool->handle);
-                
-                    pools.push_back(descriptorPool);
-                }
-            
-                DescriptorPool *findFreePool(VkDevice device) {
-                    for (const auto& pool : pools) {
-                        if (!pool->isFull()) 
-                            return pool.get();
-                    }
-               
-                    addNew(device);
-                    return pools.back().get();
-                }
-                
-                DescriptorPool *getPoolForSet(VkDescriptorSet descriptorSet) {
-                    auto it = bindedSets.find(descriptorSet);
-                    if (it == bindedSets.end())
-                        return nullptr;
-                        
-                    return it->second;
-                }
-                
-                void addDescriptorBinding(VkDescriptorSet descriptorSet, DescriptorPool *pool) {
-                    bindedSets[descriptorSet] = pool;
-                }
-                
-                void removeDescriptorBinding(VkDescriptorSet descriptorSet) {
-                    bindedSets.erase(descriptorSet);
-                }
-            
-                void removeCurrent(VkDevice device) {
-                    auto descriptorPool = pools.back();
-                    pools.pop_back();
-                
-                    vkDestroyDescriptorPool(device, descriptorPool->handle, nullptr);
-                }
-        };
+        XServer *xserver;
         
         VkInstance instance;
         VkPhysicalDevice physicalDevice;
-        VkDevice device;
         VkQueue queue;
-        VkFence fence;
         VkCommandPool commandPool;
-        VkCommandBuffer commandBuffer;
-        VkDescriptorSetLayout descriptorSetLayout;
-        VkPipelineLayout pipelineLayout;
-        DescriptorPoolBuffer poolsBuffer;
-        VkPipeline colorSwapPipeline;
         VulkanTable dispatchTable;
+        DescriptorPoolBuffer poolsBuffer;
         
-        bool colorSwapEnabled = false;
         bool initialized = false;
         
-        std::atomic_bool isOperationPending = false;
+        std::vector<std::unique_ptr<Effect>> effects;
+        bool isAnyEffectEnabled();
+        bool isSuitableForColorSwap(Drawable *);
+        
+        void initializeEffects(std::vector<char *>&);
+        std::vector<char *> parseScreenEffects(const char *);
         
         VkResult createInstance();
         VkResult pickPhysicalDevice();
         VkResult createDevice();
-        VkResult createPipelines();
-        void swapColors(Drawable *drawable);
+        
+        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, int, VkImageUsageFlags);
+        void destroyVulkanTexture(std::unique_ptr<VulkanTexture>, bool);
         
   public:      
-        VkResult createComposerTexture(Drawable *);
-        void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
-        void apply(Drawable *);
-        void setColorSwapEnabled(bool);
-        bool isColorSwapEnabled();
-        bool isEnabled();
-        bool isSuitableForColorSwap(Drawable *);
-        bool isPending();
+        VkDevice device;
+        VkDescriptorSetLayout descriptorSetLayout;
         
-        EffectComposer();
+        std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int);
+        std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int, EGLRenderer *);
+        
+        void destroyComposerTexture(std::unique_ptr<ComposerTexture>);
+        void destroyComposerTexture(std::unique_ptr<ComposerTexture>, EGLRenderer *);
+        
+        std::pair<VulkanTexture *, int> apply(Drawable *, int);
+        std::pair<GLTexture *, int> apply(Drawable *, EGLRenderer *);
+        
+        void reloadEffects(JNIEnv *env);
+        
+        EffectComposer(XServer *xserver, JNIEnv *env);
 };

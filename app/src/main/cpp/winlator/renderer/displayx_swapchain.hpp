@@ -30,7 +30,6 @@ struct DisplayXSwapchain {
 class SwapchainManager {
     private:
         std::unordered_map<uint8_t, std::unique_ptr<DisplayXSwapchain>> swapchains;
-        std::mutex swapchainMutex;
         XServer *xserver;
         int epollFd;
         
@@ -40,6 +39,7 @@ class SwapchainManager {
         void destroy();
         
         DisplayXSwapchain* getSwapchain(uint8_t);
+        std::unique_ptr<DisplayXSwapchain> extractSwapchain(uint8_t);
         
         SwapchainManager(XServer *, int);
         std::unordered_map<uint8_t, std::unique_ptr<DisplayXSwapchain>>& getSwapchainTree();

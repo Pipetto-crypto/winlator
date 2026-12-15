@@ -1,6 +1,6 @@
 #include "xserver.hpp"
 
-#include "displayx_swapchain.hpp"
+#include "displayx.hpp"
 
 SwapchainManager::SwapchainManager(XServer *xserver, int epollFd) {
     this->xserver = xserver;
@@ -25,10 +25,11 @@ void SwapchainManager::createSwapchain(uint8_t id, std::shared_ptr<Window> windo
         drawable->id = window->id;
         drawable->width = window->width;
         drawable->height = window->height;
-        drawable->data = nullptr;
+        
         AHardwareBuffer_recvHandleFromUnixSocket(fd, &drawable->ahb);
         AHardwareBuffer_Desc outDesc{};
         AHardwareBuffer_describe(drawable->ahb, &outDesc);
+        
         drawable->stride = outDesc.stride;
         drawable->format = outDesc.format;
         drawable->isDirectContent = false;
@@ -37,27 +38,38 @@ void SwapchainManager::createSwapchain(uint8_t id, std::shared_ptr<Window> windo
         swapchain->images[j] = std::move(drawable);
     }
     
-    {
-        std::lock_guard<std::mutex> lock(swapchainMutex);
-        swapchains[id] = std::move(swapchain);
-    }
+    swapchains[id] = std::move(swapchain);
 }
 
 void SwapchainManager::destroySwapchain(uint8_t id) {
-    auto swapchain = getSwapchain(id);
+    auto swapchain = extractSwapchain(id);
     if (!swapchain)
         return;
     
-    std::lock_guard<std::mutex> lock(swapchainMutex);
-    
+    auto *contextQueue = xserver->displayX->getContextQueue();
+    auto *presentQueue = xserver->displayX->getPresentQueue();
+    if (!presentQueue || !contextQueue)
+        return;
+        
+    if (!contextQueue->isEmpty())
+        contextQueue->waitPending();
+        
     if (swapchain->window) {
         auto lock = xserver->windowLock.lock();
         swapchain->window->parent->surface = nullptr;
         swapchain->window->externalContent = nullptr;
+        presentQueue->removeRequest(swapchain->window.get());
     }
     
     swapchain->images.clear();
-    swapchains.erase(id);
+    
+    char buf[32];
+        
+    uint32_t requestCode = DisplayXCodes::DESTROY_SWAPCHAIN_COMPLETE;
+    memcpy(buf, &requestCode, 4);
+    memcpy(buf + 4, &swapchain->id, 1);
+    
+    send(swapchain->fd, buf, 5, MSG_NOSIGNAL);
 }
 
 void SwapchainManager::destroy() {
@@ -68,13 +80,22 @@ void SwapchainManager::destroy() {
     }
 }
 
-DisplayXSwapchain* SwapchainManager::getSwapchain(uint8_t id) {
-    std::lock_guard<std::mutex> lock(swapchainMutex);
-    
+std::unique_ptr<DisplayXSwapchain> SwapchainManager::extractSwapchain(uint8_t id) {
     auto it = swapchains.find(id);
     if (it == swapchains.end())
         return nullptr;
         
+    auto swapchain = std::move(it->second);
+    swapchains.erase(it);
+
+    return swapchain;
+}
+
+DisplayXSwapchain* SwapchainManager::getSwapchain(uint8_t id) {
+    auto it = swapchains.find(id);
+    if (it == swapchains.end())
+        return nullptr;
+    
     return it->second.get();
 }
 

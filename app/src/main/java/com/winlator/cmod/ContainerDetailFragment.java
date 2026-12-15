@@ -63,6 +63,7 @@ import com.winlator.cmod.core.WineThemeManager;
 import com.winlator.cmod.fexcore.FEXCoreManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.fexcore.FEXCorePresetManager;
+import com.winlator.cmod.inputcontrols.ExternalControllerHandler;
 import com.winlator.cmod.midi.MidiManager;
 import com.winlator.cmod.widget.CPUListView;
 import com.winlator.cmod.widget.ColorPickerView;
@@ -424,11 +425,11 @@ public class ContainerDetailFragment extends Fragment {
         final View btHelpExclusiveXInput = view.findViewById(R.id.BTExclusiveXInputHelp);
 
         // Check if we are in edit mode to set input type accordingly
-        int inputType = isEditMode() ? container.getInputType() : WinHandler.DEFAULT_INPUT_TYPE;
+        int inputType = isEditMode() ? container.getInputType() : ExternalControllerHandler.DEFAULT_INPUT_TYPE;
 
         // New logic for enabling XInput and DInput
-        cbEnableXInput.setChecked((inputType & WinHandler.FLAG_INPUT_TYPE_XINPUT) == WinHandler.FLAG_INPUT_TYPE_XINPUT);
-        cbEnableDInput.setChecked((inputType & WinHandler.FLAG_INPUT_TYPE_DINPUT) == WinHandler.FLAG_INPUT_TYPE_DINPUT);
+        cbEnableXInput.setChecked((inputType & ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT) == ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT);
+        cbEnableDInput.setChecked((inputType & ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT) == ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT);
         cbExclusiveXInput.setChecked(isEditMode() ? container.isExclusiveXInput() : true);
 
         cbEnableDInput.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -586,8 +587,8 @@ public class ContainerDetailFragment extends Fragment {
 
                 // Define final input type
                 int finalInputType = 0;
-                finalInputType |= cbEnableXInput.isChecked() ? WinHandler.FLAG_INPUT_TYPE_XINPUT : 0;
-                finalInputType |= cbEnableDInput.isChecked() ? WinHandler.FLAG_INPUT_TYPE_DINPUT : 0;
+                finalInputType |= cbEnableXInput.isChecked() ? ExternalControllerHandler.FLAG_INPUT_TYPE_XINPUT : 0;
+                finalInputType |= cbEnableDInput.isChecked() ? ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT : 0;
 
                 if (isEditMode()) {
                     // Update existing container properties

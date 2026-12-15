@@ -38,6 +38,7 @@ class XServer {
         JavaVM *vm;
         
     public:
+        jobject screenConfigObj;
         jobject windowManagerObj;
         jobject inputDeviceManagerObj;
         jobject xserverObj;
@@ -46,6 +47,7 @@ class XServer {
         std::string displayDriver;
         float refreshRate;
         bool isShowFPS;
+        int surfaceFormat;
         
         JNITable *jniTable = nullptr;
         FuncTable *funcTable = nullptr;

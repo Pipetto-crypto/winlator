@@ -28,7 +28,6 @@ WindowManager::WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowOb
     drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
     drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
     drawable->format = env->GetIntField(gpuImageObj, xserver->jniTable->gpuImageFormat);
-    drawable->data = nullptr;
     drawable->isDirectContent = false;
     drawable->isDisplayX = false;
     
@@ -76,7 +75,6 @@ void WindowManager::createWindow(JNIEnv *env, jobject windowObj, jint parentId) 
         drawable->glTexture = nullptr;
         drawable->width = env->GetShortField(drawableObj, xserver->jniTable->drawableWidth);
         drawable->height = env->GetShortField(drawableObj, xserver->jniTable->drawableHeight);
-        drawable->data = nullptr;
         
         drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
         drawable->stride = env->CallShortMethod(gpuImageObj, xserver->jniTable->gpuImageGetStride);
@@ -134,7 +132,6 @@ void WindowManager::changeGeometry(JNIEnv *env, Window *window, int width, int h
         jobject drawableObj = env->CallObjectMethod(windowObj, xserver->jniTable->windowGetContent);
         jobject gpuImageObj = env->CallObjectMethod(drawableObj, xserver->jniTable->drawableGetGPUImage);
         
-        window->drawable->data = nullptr;
         window->drawable->width = width;
         window->drawable->height = height;
         window->drawable->ahb = (AHardwareBuffer *)env->CallLongMethod(gpuImageObj, xserver->jniTable->gpuImageGetAHB);
@@ -249,6 +246,9 @@ void WindowManager::destroyWindow(std::shared_ptr<Window> window) {
     else {
         xserver->renderer->queueEvent([this, destroyedWindows] { 
             for (const auto& window : destroyedWindows) {
+                if (window->drawable && window->drawable->composerTexture)
+                    xserver->effectComposer->destroyComposerTexture(std::move(window->drawable->composerTexture), xserver->renderer);
+                    
                 if (window->drawable && window->drawable->glTexture)
                     xserver->renderer->destroyTexture(std::move(window->drawable->glTexture));
             }    

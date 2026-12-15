@@ -56,6 +56,7 @@ public class XServer {
     private boolean absolutePointerAnchored = false;
     private int absolutePointerX;
     private int absolutePointerY;
+    private KeyValueSet screenConfig;
 
     public XServer(ScreenInfo screenInfo, String displayDriver, KeyValueSet displayConfig) {
         this.screenInfo = screenInfo;
@@ -82,6 +83,14 @@ public class XServer {
 
         DesktopHelper.attachTo(this);
         setupExtensions();
+    }
+    
+    public KeyValueSet getScreenConfig() {
+        return this.screenConfig;
+    }
+    
+    public void setScreenConfig(KeyValueSet screenConfig) {
+        this.screenConfig = screenConfig;
     }
     
     public String getDisplayDriver() {

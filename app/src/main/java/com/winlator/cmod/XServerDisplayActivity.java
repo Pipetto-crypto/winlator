@@ -84,6 +84,7 @@ import com.winlator.cmod.core.WineThemeManager;
 import com.winlator.cmod.core.WineUtils;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
+import com.winlator.cmod.inputcontrols.ExternalControllerHandler;
 import com.winlator.cmod.inputcontrols.InputControlsManager;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.math.XForm;
@@ -155,6 +156,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private String dxwrapper = Container.DEFAULT_DXWRAPPER;
     private KeyValueSet dxwrapperConfig;
     private KeyValueSet displayConfig;
+    private KeyValueSet screenConfig;
     private KeyValueSet audioConfig;
     private String startupSelection;
     private WineInfo wineInfo;
@@ -164,6 +166,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private SharedPreferences preferences;
     private OnExtractFileListener onExtractFileListener;
     private WinHandler winHandler;
+    private ExternalControllerHandler externalControllerHandler;
     private WineRequestHandler wineRequestHandler;
     private float globalCursorSpeed = 1.0f;
     private float refreshRate = 60.0f;
@@ -229,7 +232,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 float gyroX = event.values[0]; // Rotation around the X-axis
                 float gyroY = event.values[1]; // Rotation around the Y-axis
 
-                winHandler.updateGyroData(gyroX, gyroY); // Send gyro data to WinHandler
+                externalControllerHandler.updateGyroData(gyroX, gyroY); // Send gyro data to WinHandler
             }
         }
 
@@ -299,6 +302,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // Initialize the WinHandler after context is set up
         winHandler = new WinHandler(this);
+        externalControllerHandler = new ExternalControllerHandler(this);
 
         if (isOpenWithAndroidBrowser || isShareAndroidClipboard)
             wineRequestHandler = new WineRequestHandler(this);
@@ -316,8 +320,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // Register the sensor event listener
             sensorManager.registerListener(gyroListener, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
         }
-
-
 
         // Record the start time
         startTime = System.currentTimeMillis();
@@ -386,7 +388,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         }
 
-        winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
+        externalControllerHandler.setFakeInputPath(devInputDir.getAbsolutePath());
 
         String screenSize = Container.DEFAULT_SCREEN_SIZE;
         containerManager = new ContainerManager(this);
@@ -479,7 +481,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             displayConfig = container.getDisplayXConfig();
         else
             displayConfig = container.getEGLConfig();
-            
+        
+        String screenConfig = container.getScreenConfig();
         graphicsDriver = container.getGraphicsDriver();
         String graphicsDriverConfig = container.getGraphicsDriverConfig();
         audioDriver = container.getAudioDriver();
@@ -489,7 +492,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         dxwrapper = container.getDXWrapper();
         String dxwrapperConfig = container.getDXWrapperConfig();
         screenSize = container.getScreenSize();
-        winHandler.setInputType((byte) container.getInputType());
+        externalControllerHandler.setInputType((byte) container.getInputType());
         lc_all = container.getLC_ALL();
 
         // Log the entire intent to verify the extras
@@ -502,7 +505,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 displayConfig = shortcut.getExtra("displayxConfig", container.getDisplayXConfig());
             else
                 displayConfig = shortcut.getExtra("eglConfig", container.getEGLConfig());
-                
+            
+            screenConfig = shortcut.getExtra("screenConfig", container.getScreenConfig());
             graphicsDriver = shortcut.getExtra("graphicsDriver", container.getGraphicsDriver());
             graphicsDriverConfig = shortcut.getExtra("graphicsDriverConfig", container.getGraphicsDriverConfig());
             audioDriver = shortcut.getExtra("audioDriver", container.getAudioDriver());
@@ -513,11 +517,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             screenSize = shortcut.getExtra("screenSize", container.getScreenSize());
             lc_all = shortcut.getExtra("lc_all", container.getLC_ALL());
             String inputType = shortcut.getExtra("inputType");
-            if (!inputType.isEmpty()) winHandler.setInputType(Byte.parseByte(inputType));
+            if (!inputType.isEmpty()) externalControllerHandler.setInputType(Byte.parseByte(inputType));
             String xinputDisabledString = shortcut.getExtra("disableXinput", "false");
             xinputDisabledFromShortcut = parseBoolean(xinputDisabledString);
             // Pass the value to WinHandler
-            winHandler.setXInputDisabled(xinputDisabledFromShortcut);
+            externalControllerHandler.setXInputDisabled(xinputDisabledFromShortcut);
             String sharpnessEffect = shortcut.getExtra("sharpnessEffect", "None");
             if (!sharpnessEffect.equals("None")) {
                 double sharpnessLevel = Double.parseDouble(shortcut.getExtra("sharpnessLevel", "100"));
@@ -536,7 +540,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             this.displayConfig = EGLConfigDialog.parseConfig(displayConfig);
             this.textureFilter = this.displayConfig.get("textureFilter").equals("linear") ? 1 : 0;
         }
-
+        
+        this.screenConfig = parseConfig(screenConfig, Container.DEFAULT_SCREEN_CONFIG);
         this.graphicsDriverConfig = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(graphicsDriverConfig);
         this.audioConfig = AudioConfigDialog.parseConfig(audioConfig);
         this.dxwrapperConfig = DXVKConfigDialog.parseConfig(dxwrapperConfig);
@@ -554,6 +559,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(new ScreenInfo(screenSize), displayDriver, this.displayConfig);
         xServer.setWinHandler(winHandler);
+        xServer.setScreenConfig(this.screenConfig);
 
         boolean[] winStarted = {false};
         
@@ -685,6 +691,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         }
         return containerId;
+    }
+    
+    private KeyValueSet parseConfig(Object config, String defaultConfig) {
+        String data = config != null && !config.toString().isEmpty() ? config.toString() :  defaultConfig;
+        return new KeyValueSet(data);
     }
 
     private boolean parseBoolean(String value) {
@@ -885,6 +896,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (environment != null) environment.stopEnvironmentComponents();
                 if (preloaderDialog != null && preloaderDialog.isShowing()) preloaderDialog.closeOnUiThread();
                 if (winHandler != null) winHandler.stop();
+                if (externalControllerHandler != null) externalControllerHandler.closeFakeInputWriter();
                 if (wineRequestHandler != null) wineRequestHandler.stop();
                 
                 /* Gracefully terminate all running wine processes */
@@ -941,19 +953,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             return;
 
         Context context = this;
-        int maxControllers = winHandler.getMaxControllers();
+        int maxControllers = externalControllerHandler.getMaxControllers();
         boolean[] checkedItems = new boolean[maxControllers];
         String[] items = new String[maxControllers];
 
         for (int i = 0; i < maxControllers; i++) {
             items[i] = getString(R.string.vibration_slot, i + 1);
-            checkedItems[i] = winHandler.isVibrationEnabledForSlot(i);
+            checkedItems[i] = externalControllerHandler.isVibrationEnabledForSlot(i);
         }
 
         new androidx.appcompat.app.AlertDialog.Builder(context)
                 .setTitle(R.string.vibration)
                 .setMultiChoiceItems(items, checkedItems, (dialog, which, isChecked) -> {
-                    winHandler.setVibrationEnabledForSlot(which, isChecked);
+                    externalControllerHandler.setVibrationEnabledForSlot(which, isChecked);
                 })
                 .setPositiveButton(R.string.ok, null)
                 .show();
@@ -965,6 +977,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         XServerView view = getXServerView();
         
         switch (item.getItemId()) {
+            case R.id.main_menu_screen:
+                showScreenDialog();
+                drawerLayout.closeDrawers();
+                break;
             case R.id.main_menu_keyboard:
                 AppUtils.showKeyboard(this);
                 drawerLayout.closeDrawers();
@@ -1103,7 +1119,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 inputType = Byte.parseByte(shortcutInputType);
             }
         }
-        boolean dinputEnabled = (inputType & WinHandler.FLAG_INPUT_TYPE_DINPUT) == WinHandler.FLAG_INPUT_TYPE_DINPUT;
+        boolean dinputEnabled = (inputType & ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT) == ExternalControllerHandler.FLAG_INPUT_TYPE_DINPUT;
 
         boolean exclusiveXInput = container.isExclusiveXInput();
         if (shortcut != null) {
@@ -1291,6 +1307,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsView.setOverlayOpacity(preferences.getFloat("overlay_opacity", InputControlsView.DEFAULT_OVERLAY_OPACITY));
         inputControlsView.setTouchpadView(touchpadView);
         inputControlsView.setXServer(xServer);
+        inputControlsView.setExternalControllerHandler(externalControllerHandler);
         inputControlsView.setVisibility(View.GONE);
         rootView.addView(inputControlsView);
 
@@ -1384,6 +1401,46 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 ((TextView) child).setTextColor(color);
             }
         }
+    }
+    
+    private void showScreenDialog() {
+        final ContentDialog dialog = new ContentDialog(this, R.layout.screen_config_dialog);
+        dialog.setTitle(R.string.screen);
+        dialog.setIcon(R.drawable.icon_screen_effect);
+        
+        final Spinner sEffects = dialog.findViewById(R.id.SEffects);
+        final TextView tvEffects = dialog.findViewById(R.id.TVEffects);
+        
+        dialog.getWindow().setBackgroundDrawableResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+        sEffects.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+        
+        int textColor = ContextCompat.getColor(this, isDarkMode ? R.color.white : R.color.black);
+        ViewGroup dialogViewGroup = (ViewGroup) dialog.getWindow().getDecorView().findViewById(android.R.id.content);
+        setTextColorForDialog(dialogViewGroup, textColor);
+        
+        String[] effects = getResources().getStringArray(R.array.screen_effects);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, effects);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sEffects.setAdapter(adapter);
+        
+        String effect = screenConfig.get("effect");
+        AppUtils.setSpinnerSelectionFromIdentifier(sEffects, effect);
+        
+        dialog.setOnConfirmCallback(() -> {
+            screenConfig.put("effect", StringUtils.parseIdentifier(sEffects.getSelectedItem().toString()));
+            if (shortcut != null) {
+                shortcut.putExtra("screenConfig", screenConfig.toString());
+                shortcut.saveData();
+            }
+            else {
+                container.setScreenConfig(screenConfig.toString());
+                container.saveData();
+            }
+            
+            xServer.getXServerView().nativeReloadEffects();
+        });
+        
+        dialog.show();
     }
 
     private void showInputControlsDialog() {
@@ -1572,7 +1629,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setPointerButtonRightEnabled(false);
 
         inputControlsView.invalidate();
-        winHandler.sendGamepadState();
     }
 
     private void hideInputControls() {
@@ -1589,7 +1645,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setPointerButtonRightEnabled(true);
 
         inputControlsView.invalidate();
-        winHandler.sendGamepadState();
     }
 
     private void extractGraphicsDriverFiles() {
@@ -1607,9 +1662,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 envVars.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
             }
         }
-        else {
-            WineD3DConfigDialog.setEnvVars(this, dxwrapperConfig, envVars);
-        }
+        
+        WineD3DConfigDialog.setEnvVars(this, dxwrapperConfig, envVars);
 
         boolean useDRI3 = preferences.getBoolean("use_dri3", true);
         if (!useDRI3) {
@@ -1711,29 +1765,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean handledByWinHandler = false;
         boolean handledByTouchpadView = false;
 
-        // Let winHandler process the event if available
-        if (winHandler != null) {
-            handledByWinHandler = winHandler.onGenericMotionEvent(event);
-            if (handledByWinHandler) {
-                //Log.d("XServerDisplayActivity", "Event handled by winHandler");
-            }
+        if (externalControllerHandler != null) {
+            handledByWinHandler = externalControllerHandler.onGenericMotionEvent(event);
         }
 
-        // Let touchpadView process the event if available
         if (touchpadView != null) {
             handledByTouchpadView = touchpadView.onExternalMouseEvent(event);
-            if (handledByTouchpadView) {
-                //Log.d("XServerDisplayActivity", "Event handled by touchpadView");
-            }
         }
 
-        // Pass the event to the super method to ensure system-level handling
         boolean handledBySuper = super.dispatchGenericMotionEvent(event);
-        if (!handledBySuper) {
-            //Log.d("XServerDisplayActivity", "Event not handled by super");
-        }
-
-        // Combine the results: any handler consuming the event indicates it was handled
+        
         return handledByWinHandler || handledByTouchpadView || handledBySuper;
     }
 
@@ -1752,8 +1793,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         }
 
-        // Fallback to existing input handling
-        return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
+        return (!externalControllerHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
                 (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
     }
 
@@ -2093,6 +2133,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     
     public boolean isShowFPS() {
         return (container != null) && container.isShowFPS();
+    }
+    
+    public ExternalControllerHandler getExternalControllerHandler() {
+        return this.externalControllerHandler;
     }
 
 }

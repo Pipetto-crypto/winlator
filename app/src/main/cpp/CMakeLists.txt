@@ -3,9 +3,26 @@ cmake_minimum_required(VERSION 3.22.1)
 project(Winlator)
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function-declaration")
+set(GLSLC "${CMAKE_ANDROID_NDK}/shader-tools/linux-x86_64/glslc")
 
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(adrenotools)
+
+set(SHADERS color_swap crt hdr vivid anime filmic gameclarity)
+set(SHADER_DIR ${CMAKE_SOURCE_DIR}/winlator/renderer/effectcomposer/shaders)
+
+foreach(SHADER ${SHADERS})
+    add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/${SHADER}_spv.h"
+        COMMAND ${GLSLC} "${SHADER_DIR}/${SHADER}.comp" -o "${CMAKE_BINARY_DIR}/${SHADER}.spv"
+        COMMAND xxd -i -n "${SHADER}_spv" "${CMAKE_BINARY_DIR}/${SHADER}.spv" "${CMAKE_BINARY_DIR}/${SHADER}_spv.h"
+        
+        DEPENDS "${SHADER_DIR}/${SHADER}.comp"
+        VERBATIM)
+        
+    list(APPEND SHADER_HEADERS ${CMAKE_BINARY_DIR}/${SHADER}_spv.h)
+ endforeach()
+ 
+ add_custom_target(generate_shaders DEPENDS ${SHADER_HEADERS})   
 
 # Add Winlator shared library
 add_library(winlator SHARED
@@ -33,12 +50,22 @@ add_library(winlator SHARED
         winlator/renderer/displayx.cpp
         winlator/renderer/displayx_swapchain.cpp
         winlator/renderer/displayx_present_queue.cpp
+        winlator/renderer/displayx_complete_context.cpp
         winlator/renderer/xserver.cpp 
         winlator/renderer/effectcomposer/effect_composer.cpp
+        winlator/renderer/effectcomposer/effect_composer_pool.cpp
+        winlator/renderer/effectcomposer/effects/color_swap_effect.cpp
+        winlator/renderer/effectcomposer/effects/crt_effect.cpp
+        winlator/renderer/effectcomposer/effects/hdr_effect.cpp
+        winlator/renderer/effectcomposer/effects/vivid_effect.cpp
+        winlator/renderer/effectcomposer/effects/anime_effect.cpp
+        winlator/renderer/effectcomposer/effects/filmic_effect.cpp
+        winlator/renderer/effectcomposer/effects/gameclarity_effect.cpp
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)
-target_include_directories(winlator PRIVATE winlator/renderer winlator/renderer/effectcomposer winlator/include)
+add_dependencies(winlator generate_shaders)
+target_include_directories(winlator PRIVATE winlator/renderer winlator/renderer/effectcomposer winlator/renderer/effectcomposer/effects winlator/include ${CMAKE_BINARY_DIR})
 
 target_link_libraries(winlator
         log

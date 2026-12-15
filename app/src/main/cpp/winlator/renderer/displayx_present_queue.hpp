@@ -16,11 +16,8 @@
     Drawable *drawable;
     int sync_fence;
     uint64_t presentId;
-    uint8_t swapchainId;
-    uint32_t presentMode;
-    uint32_t colorSpace;
     uint32_t index;
-    int clientFd;
+    DisplayXSwapchain *swapchain;
     Window *window;
 };
         

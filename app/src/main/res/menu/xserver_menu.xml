@@ -2,6 +2,10 @@
     <group android:checkableBehavior="none">
         <!-- Existing menu items -->
         <item
+            android:icon="@drawable/icon_screen_effect"
+            android:id="@+id/main_menu_screen"
+            android:title="@string/screen" />
+        <item
             android:icon="@drawable/icon_keyboard"
             android:id="@+id/main_menu_keyboard"
             android:title="@string/keyboard" />

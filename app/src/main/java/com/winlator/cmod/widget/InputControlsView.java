@@ -34,6 +34,7 @@ import com.winlator.cmod.inputcontrols.ControlElement;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.ExternalControllerBinding;
+import com.winlator.cmod.inputcontrols.ExternalControllerHandler;
 import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.inputcontrols.InputDebug;
 import com.winlator.cmod.math.Mathf;
@@ -66,6 +67,7 @@ public class InputControlsView extends View {
     private float overlayOpacity = DEFAULT_OVERLAY_OPACITY;
     private TouchpadView touchpadView;
     private XServer xServer;
+    private ExternalControllerHandler externalControllerHandler;
     private final Bitmap[] icons = new Bitmap[17];
     private Timer mouseMoveTimer;
     private final PointF mouseMoveOffset = new PointF();
@@ -89,7 +91,9 @@ public class InputControlsView extends View {
         invalidate(); // Redraw the view with the new focus setting
     }
 
-
+    public void setExternalControllerHandler(ExternalControllerHandler externalControllerHandler) {
+        this.externalControllerHandler = externalControllerHandler;
+    }
 
     @SuppressLint("ResourceType")
     public InputControlsView(Context context) {
@@ -138,11 +142,14 @@ public class InputControlsView extends View {
         preferences = PreferenceManager.getDefaultSharedPreferences(this.getContext());
     }
 
-
     public void setEditMode(boolean editMode) {
         this.editMode = editMode;
     }
-
+    
+    public boolean isEditMode() {
+        return this.editMode;
+    }
+    
     public void setOverlayOpacity(float overlayOpacity) {
         this.overlayOpacity = overlayOpacity;
     }
@@ -419,156 +426,6 @@ public class InputControlsView extends View {
         }
     }
 
-
-//    private void processJoystickInput(ExternalController controller) {
-//        ExternalControllerBinding controllerBinding;
-//        final int[] axes = {MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y};
-//        final float[] values = {controller.state.thumbLX, controller.state.thumbLY, controller.state.thumbRX, controller.state.thumbRY, controller.state.getDPadX(), controller.state.getDPadY()};
-//
-//        for (byte i = 0; i < axes.length; i++) {
-//            if (Math.abs(values[i]) > ControlElement.STICK_DEAD_ZONE) {
-//                controllerBinding = controller.getControllerBinding(ExternalControllerBinding.getKeyCodeForAxis(axes[i], Mathf.sign(values[i])));
-//                if (controllerBinding != null) handleInputEvent(controllerBinding.getBinding(), true, values[i]);
-//            }
-//            else {
-//                controllerBinding = controller.getControllerBinding(ExternalControllerBinding.getKeyCodeForAxis(axes[i], (byte) 1));
-//                if (controllerBinding != null) handleInputEvent(controllerBinding.getBinding(), false, values[i]);
-//                controllerBinding = controller.getControllerBinding(ExternalControllerBinding.getKeyCodeForAxis(axes[i], (byte)-1));
-//                if (controllerBinding != null) handleInputEvent(controllerBinding.getBinding(), false, values[i]);
-//            }
-//        }
-//    }
-
-    private void processJoystickInput(ExternalController controller) {
-        final int[] axes = {
-                MotionEvent.AXIS_X, MotionEvent.AXIS_Y,
-                MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ,
-                MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y
-        };
-        final float[] values = {
-                controller.state.thumbLX, controller.state.thumbLY,
-                controller.state.thumbRX, controller.state.thumbRY,
-                controller.state.getDPadX(), controller.state.getDPadY()
-        };
-
-        for (int i = 0; i < axes.length; i++) {
-            float value = values[i];
-            if (Math.abs(value) > ControlElement.STICK_DEAD_ZONE) {
-                byte sign = Mathf.sign(value);
-                int keyCode = ExternalControllerBinding.getKeyCodeForAxis(axes[i], sign);
-                ExternalControllerBinding controllerBinding = controller.getControllerBinding(keyCode);
-                if (controllerBinding != null) {
-                    handleInputEvent(controller, controllerBinding.getBinding(), true, value, false);
-                }
-            } else {
-                // Handle releasing the bindings when the axis returns to deadzone
-                for (byte sign = -1; sign <= 1; sign += 2) {
-                    int keyCode = ExternalControllerBinding.getKeyCodeForAxis(axes[i], sign);
-                    ExternalControllerBinding controllerBinding = controller.getControllerBinding(keyCode);
-                    if (controllerBinding != null) {
-                        handleInputEvent(controller, controllerBinding.getBinding(), false, value, false);
-                    }
-                }
-            }
-        }
-
-        // Handle Analog Triggers (L2/R2)
-        // We use the binding for the digital button (e.g. KEYCODE_BUTTON_L2) to determing where to map the analog value
-        processTriggerInput(controller, controller.state.triggerL, KeyEvent.KEYCODE_BUTTON_L2, false);
-        processTriggerInput(controller, controller.state.triggerR, KeyEvent.KEYCODE_BUTTON_R2, false);
-
-        // Send the updated state once after processing all axes
-        WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
-        if (winHandler != null) {
-            winHandler.sendGamepadState(controller);
-        }
-    }
-
-    private void processTriggerInput(ExternalController controller, float value, int keyCode, boolean sendUpdate) {
-        ExternalControllerBinding binding = controller.getControllerBinding(keyCode);
-        if (binding != null) {
-            boolean isPressed = value > ControlElement.STICK_DEAD_ZONE; // Use deadzone or simple > 0
-            if (isPressed) {
-                handleInputEvent(controller, binding.getBinding(), true, value, sendUpdate);
-            } else {
-                handleInputEvent(controller, binding.getBinding(), false, 0, sendUpdate);
-            }
-        }
-    }
-
-//    @Override
-//    public boolean onGenericMotionEvent(MotionEvent event) {
-//        if (!editMode && profile != null) {
-//            ExternalController controller = profile.getController(event.getDeviceId());
-//            if (controller != null && controller.updateStateFromMotionEvent(event)) {
-//                ExternalControllerBinding controllerBinding;
-//                controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_L2);
-//                if (controllerBinding != null) handleInputEvent(controllerBinding.getBinding(), controller.state.isPressed(ExternalController.IDX_BUTTON_L2));
-//
-//                controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_R2);
-//                if (controllerBinding != null) handleInputEvent(controllerBinding.getBinding(), controller.state.isPressed(ExternalController.IDX_BUTTON_R2));
-//
-//                processJoystickInput(controller);
-//                return true;
-//            }
-//        }
-//        return super.onGenericMotionEvent(event);
-//    }
-
-    @Override
-    public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (InputDebug.VERBOSE) Log.d(TAG, "dispatchGenericMotionEvent called. Source: " + event.getSource());
-        return super.dispatchGenericMotionEvent(event);
-    }
-
-
-    @Override
-    public boolean onGenericMotionEvent(MotionEvent event) {
-        if (InputDebug.VERBOSE) {
-            Log.d(TAG, "Motion event received. Source: " + event.getSource());
-            Log.d(TAG, "Device ID: " + event.getDeviceId());
-            Log.d(TAG, "Profile is " + (profile != null ? "set" : "null"));
-        }
-
-        if (!editMode && profile != null) {
-            // Retrieve the associated controller for this event
-            ExternalController controller = profile.getController(event.getDeviceId());
-
-            if (controller != null && controller.updateStateFromMotionEvent(event)) {
-                // Process L2 and R2 button bindings
-                ExternalControllerBinding controllerBinding;
-
-                // L2 button
-                controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_L2);
-                if (controllerBinding != null) {
-                    handleInputEvent(controller, controllerBinding.getBinding(), controller.state.isPressed(ExternalController.IDX_BUTTON_L2));
-                }
-
-                // R2 button
-                controllerBinding = controller.getControllerBinding(KeyEvent.KEYCODE_BUTTON_R2);
-                if (controllerBinding != null) {
-                    handleInputEvent(controller, controllerBinding.getBinding(), controller.state.isPressed(ExternalController.IDX_BUTTON_R2));
-                }
-
-                if (InputDebug.VERBOSE) {
-                    Log.d("InputEvent", "Event source: " + event.getSource());
-                    Log.d("InputEvent", "Device ID: " + event.getDeviceId());
-                    Log.d("InputEvent", "Action: " + event.getAction());
-                }
-
-                // Process joystick inputs for mouse movement and other bindings
-                processJoystickInput(controller);
-
-                // Return true to indicate the motion event was handled
-                return true;
-            }
-        }
-
-        // Pass the event to the super method if not handled
-        return super.onGenericMotionEvent(event);
-    }
-
-
     @Override
     public boolean onTouchEvent(MotionEvent event) {
 
@@ -674,10 +531,6 @@ public class InputControlsView extends View {
         return true;
     }
 
-
-
-
-
     private void resetTouchscreenTimeout() {
         if (InputDebug.VERBOSE) Log.d(TAG, "Touch detected, resetting timeout.");
         if (timeoutHandler != null && hideControlsRunnable != null) {
@@ -686,27 +539,6 @@ public class InputControlsView extends View {
             // Post a new request to hide the controls after 5 seconds
             timeoutHandler.postDelayed(hideControlsRunnable, 5000); // Adjust timeout as necessary
         }
-    }
-
-    public boolean onKeyEvent(KeyEvent event) {
-        if (profile != null && event.getRepeatCount() == 0) {
-            ExternalController controller = profile.getController(event.getDeviceId());
-            if (controller != null) {
-                ExternalControllerBinding controllerBinding = controller.getControllerBinding(event.getKeyCode());
-                if (controllerBinding != null) {
-                    int action = event.getAction();
-
-                    if (action == KeyEvent.ACTION_DOWN) {
-                        handleInputEvent(controller, controllerBinding.getBinding(), true);
-                    }
-                    else if (action == KeyEvent.ACTION_UP) {
-                        handleInputEvent(controller, controllerBinding.getBinding(), false);
-                    }
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     public void handleInputEvent(Binding binding, boolean isActionDown) {
@@ -721,7 +553,6 @@ public class InputControlsView extends View {
         if (!firstBinding.isGamepad() || profile == null) return;
 
         GamepadState state = profile.getGamepadState();
-        WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
 
         boolean isLeftStick = firstBinding == Binding.GAMEPAD_LEFT_THUMB_UP ||
                               firstBinding == Binding.GAMEPAD_LEFT_THUMB_DOWN ||
@@ -742,30 +573,8 @@ public class InputControlsView extends View {
             state.thumbRY = deltaY;
         }
 
-        if (changed && winHandler != null) {
-            winHandler.sendGamepadState();
-        }
-    }
-
-    public void handleDPadInput(boolean up, boolean right, boolean down, boolean left) {
-        if (profile == null) return;
-
-        GamepadState state = profile.getGamepadState();
-        boolean changed = state.dpad[0] != up ||
-                state.dpad[1] != right ||
-                state.dpad[2] != down ||
-                state.dpad[3] != left;
-        if (!changed) return;
-
-        state.dpad[0] = up;
-        state.dpad[1] = right;
-        state.dpad[2] = down;
-        state.dpad[3] = left;
-
-        WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
-        if (winHandler != null) {
-            winHandler.sendGamepadState();
-        }
+        if (changed)
+            externalControllerHandler.sendGamepadState();
     }
 
     public void handleInputEvent(Binding binding, boolean isActionDown, float offset) {
@@ -781,65 +590,7 @@ public class InputControlsView extends View {
 
         WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
         if (binding.isGamepad()) {
-            if (profile == null && controller == null) return;
-
-            GamepadState state = (controller != null) ? controller.remappedState : profile.getGamepadState();
-            boolean stateChanged = false;
-
-            int buttonIdx = binding.ordinal() - Binding.GAMEPAD_BUTTON_A.ordinal();
-            if (buttonIdx <= ExternalController.IDX_BUTTON_R2) {
-                if (buttonIdx == ExternalController.IDX_BUTTON_L2) {
-                    float value = isActionDown ? (offset != 0 ? offset : 1.0f) : 0f;
-                    stateChanged = Float.compare(state.triggerL, value) != 0;
-                    state.triggerL = value;
-                }
-                else if (buttonIdx == ExternalController.IDX_BUTTON_R2) {
-                    float value = isActionDown ? (offset != 0 ? offset : 1.0f) : 0f;
-                    stateChanged = Float.compare(state.triggerR, value) != 0;
-                    state.triggerR = value;
-                }
-                else {
-                    stateChanged = state.isPressed(buttonIdx) != isActionDown;
-                    if (stateChanged) state.setPressed(buttonIdx, isActionDown);
-                }
-            }
-            else if (binding == Binding.GAMEPAD_LEFT_THUMB_UP || binding == Binding.GAMEPAD_LEFT_THUMB_DOWN) {
-                float val = (isActionDown && offset == 0) ? 1.0f : Math.abs(offset);
-                float value = isActionDown ? (binding == Binding.GAMEPAD_LEFT_THUMB_UP ? -val : val) : 0;
-                stateChanged = Float.compare(state.thumbLY, value) != 0;
-                state.thumbLY = value;
-            }
-            else if (binding == Binding.GAMEPAD_LEFT_THUMB_LEFT || binding == Binding.GAMEPAD_LEFT_THUMB_RIGHT) {
-                float val = (isActionDown && offset == 0) ? 1.0f : Math.abs(offset);
-                float value = isActionDown ? (binding == Binding.GAMEPAD_LEFT_THUMB_LEFT ? -val : val) : 0;
-                stateChanged = Float.compare(state.thumbLX, value) != 0;
-                state.thumbLX = value;
-            }
-            else if (binding == Binding.GAMEPAD_RIGHT_THUMB_UP || binding == Binding.GAMEPAD_RIGHT_THUMB_DOWN) {
-                float val = (isActionDown && offset == 0) ? 1.0f : Math.abs(offset);
-                float value = isActionDown ? (binding == Binding.GAMEPAD_RIGHT_THUMB_UP ? -val : val) : 0;
-                stateChanged = Float.compare(state.thumbRY, value) != 0;
-                state.thumbRY = value;
-            }
-            else if (binding == Binding.GAMEPAD_RIGHT_THUMB_LEFT || binding == Binding.GAMEPAD_RIGHT_THUMB_RIGHT) {
-                float val = (isActionDown && offset == 0) ? 1.0f : Math.abs(offset);
-                float value = isActionDown ? (binding == Binding.GAMEPAD_RIGHT_THUMB_LEFT ? -val : val) : 0;
-                stateChanged = Float.compare(state.thumbRX, value) != 0;
-                state.thumbRX = value;
-            }
-            else if (binding == Binding.GAMEPAD_DPAD_UP || binding == Binding.GAMEPAD_DPAD_RIGHT ||
-                    binding == Binding.GAMEPAD_DPAD_DOWN || binding == Binding.GAMEPAD_DPAD_LEFT) {
-                int dpadIndex = binding.ordinal() - Binding.GAMEPAD_DPAD_UP.ordinal();
-                stateChanged = state.dpad[dpadIndex] != isActionDown;
-                state.dpad[dpadIndex] = isActionDown;
-            }
-
-            if (winHandler != null && sendUpdate && stateChanged) {
-                if (controller != null)
-                    winHandler.sendGamepadState(controller);
-                else
-                    winHandler.sendGamepadState();
-            }
+            externalControllerHandler.handleInputEvent(controller, binding, isActionDown, offset, sendUpdate);
         }
         else {
             if (binding == Binding.MOUSE_MOVE_LEFT || binding == Binding.MOUSE_MOVE_RIGHT) {

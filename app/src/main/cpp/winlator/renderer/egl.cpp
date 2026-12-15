@@ -1,6 +1,7 @@
 #include "egl.hpp"
 
 #include "xserver.hpp"
+#include "effect_composer.hpp"
 
 #define LOG_TAG "EGLRenderer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
@@ -43,8 +44,11 @@ void EGLRenderer::changeSurface(int width, int height) {
 }
 
 void EGLRenderer::stop() {
-    stopped = true;
-    xserver->windowLock.notify();
+    {
+        auto lock = xserver->windowLock.lock();
+        stopped = true;
+        xserver->windowLock.notify();
+    }
     
     renderingThread.join();
 }
@@ -61,6 +65,128 @@ void EGLRenderer::resume() {
     state = State::RESUME;
     xserver->windowLock.notify();
     xserver->windowLock.wait(lock, [&]{ return state == State::NONE; });
+}
+
+void EGLRenderer::updateScene() {
+    auto lock = xserver->windowLock.lock();
+    renderableWindows.clear();
+    
+    auto &rootWindow = xserver->windowManager->getRootWindowRef();
+    collectRenderableWindows(rootWindow, rootWindow->x, rootWindow->y);
+}
+
+void EGLRenderer::collectRenderableWindows(const std::shared_ptr<Window>& window, int x, int y) {
+    if (!window->mapped || !window->inputOutput) 
+        return;
+    
+    if (window != xserver->windowManager->getRootWindowRef()) {
+        bool viewable = window->enabled;
+        bool renderable = window->width > 1 && window->height > 1;
+
+        if (viewable && renderable) {
+            auto renderableWindow = std::make_unique<struct RenderableWindow>();
+            renderableWindow->rootX = x;
+            renderableWindow->rootY = y;
+            renderableWindow->window = window;
+            renderableWindows.push_back(std::move(renderableWindow));
+        }    
+    }
+
+    for (const auto& child : window->children) {
+        collectRenderableWindows(child, child->x + x, child->y + y);
+    }
+}
+
+void EGLRenderer::updateWindowPosition(Window *window) {
+    for (const auto& renderableWindow : renderableWindows) {
+        if (renderableWindow->window.get() == window) {
+            renderableWindow->rootX = window->getRootX();
+            renderableWindow->rootY = window->getRootY();
+            break;
+        }
+    }
+}
+
+
+
+void EGLRenderer::init() {
+    EGLBoolean result;
+    
+    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY) {
+        printf("Failed to get default display");
+        return;
+    }    
+        
+    EGLint major, minor;
+    result = eglInitialize(display, &major, &minor);
+    if (result != EGL_TRUE) {
+        printf("Failed to initialize egl");
+        return;
+    }
+    
+    printf("Initialized egl major %d minor %d", major, minor);
+    
+    int num_configs;
+    
+    const EGLint attrib_list[] = {
+        EGL_RED_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 0,
+        EGL_STENCIL_SIZE, 0,
+        EGL_NONE
+    };
+    
+    result = eglChooseConfig(display, attrib_list, &config, 1, &num_configs);
+    if (result != EGL_TRUE || num_configs < 0) {
+        printf("Failed to find suitable egl config");
+        return;
+    }
+    
+    const EGLint ctx_attrib_list[] = {
+        EGL_CONTEXT_CLIENT_VERSION, 2,
+        EGL_NONE
+    };
+    
+    eglBindAPI(EGL_OPENGL_ES_API);
+    
+    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx_attrib_list);
+    if (context == EGL_NO_CONTEXT) {
+        printf("Failed to create egl context");
+        return;
+    }
+    
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
+    
+    drawableShader = new DrawableShader();
+}
+
+void EGLRenderer::createEGLSurface(ANativeWindow *window) {
+    EGLBoolean result;
+    
+    surface = eglCreateWindowSurface(display, config, window, nullptr);
+    if (surface == EGL_NO_SURFACE) {
+        printf("Failed to create window surface");
+        return;
+    }
+    
+    result = eglMakeCurrent(display, surface, surface, context);
+    if (result != EGL_TRUE) {
+        printf("Failed to make context current");
+        return;
+    }
+
+    glFrontFace(GL_CCW);
+    glDisable(GL_CULL_FACE);
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(false);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 void EGLRenderer::renderingThreadLoop() {
@@ -87,6 +213,14 @@ void EGLRenderer::renderingThreadLoop() {
             } 
         });
         
+        if (!eventQueue.empty()) {
+            func = eventQueue.front();
+            eventQueue.pop();
+            lock.unlock();
+            func();
+            continue;
+        }    
+        
         State currState = state;
         state = State::NONE;
         
@@ -95,16 +229,20 @@ void EGLRenderer::renderingThreadLoop() {
             
             for (const auto& entry : xserver->windowManager->getWindowTree()) {
                 auto window = entry.second.get();
-                destroyTexture(std::move(window->drawable->glTexture));
+                
+                if (window->drawable)
+                    destroyTexture(std::move(window->drawable->glTexture));
             }
             
             for (const auto& entry : xserver->cursorManager->getCursorTree()) {
                 auto cursor = entry.second.get();
-                destroyTexture(std::move(cursor->image->glTexture));
+                
+                if (cursor->image)
+                    destroyTexture(std::move(cursor->image->glTexture));
             }
             
             auto rootCursor = xserver->cursorManager->getRootCursor();
-            if (rootCursor && rootCursor->image && rootCursor->image->glTexture)
+            if (rootCursor && rootCursor->image)
                 destroyTexture(std::move(rootCursor->image->glTexture));
             
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -114,14 +252,6 @@ void EGLRenderer::renderingThreadLoop() {
             xserver->detachEnv();
             return;
         }
-        
-        if (!eventQueue.empty()) {
-            func = eventQueue.front();
-            eventQueue.pop();
-            lock.unlock();
-            func();
-            continue;
-        }    
         
         if (currState == State::PAUSE) {
             printf("Received state PAUSE");
@@ -133,23 +263,6 @@ void EGLRenderer::renderingThreadLoop() {
             printf("Received state RESUME");
             paused = false;
             xserver->windowLock.notify();
-        }
-        
-        if (badSurface || badContext) {
-            printf("Invalidating current context and surface");
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        }
-        
-        if (badContext) {
-            printf("Destroying invalid context");
-            destroyEGLContext();
-            badContext = false;
-        }
-        
-        if (badSurface) {
-            printf("Destroying invalid surface");
-            destroyEGLSurface();
-            badSurface = false;
         }
         
         if (currState == State::CREATE_SURFACE) {
@@ -175,6 +288,23 @@ void EGLRenderer::renderingThreadLoop() {
             surfaceChanged = false;
             badSurface = true;
             xserver->windowLock.notify();
+        }
+        
+        if (badSurface || badContext) {
+            printf("Invalidating current context and surface");
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, badContext ? EGL_NO_CONTEXT : context);
+        }
+        
+        if (badContext) {
+            printf("Destroying invalid context");
+            destroyEGLContext();
+            badContext = false;
+        }
+        
+        if (badSurface) {
+            printf("Destroying invalid surface");
+            destroyEGLSurface();
+            badSurface = false;
         }
             
         if (requestUpdate && hasSurface && surfaceChanged && !badSurface && !badContext && !paused) {
@@ -339,6 +469,8 @@ void EGLRenderer::renderCursor() {
     else {
         renderDrawable(rootCursor->image.get(), x, y, false);
     }        
+    
+    env->DeleteLocalRef(pointWindowObj);
 }
 
 void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow) {
@@ -346,149 +478,39 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         return;
     
     if (drawable->glTexture == nullptr) {
-        if (drawable->ahb != nullptr) 
-            drawable->glTexture = allocateTextureDirect(drawable->ahb);
-        else if (drawable->data != nullptr)
-            drawable->glTexture = allocateTexture(drawable->width, drawable->height);
+        drawable->glTexture = allocateTextureDirect(drawable->ahb);
     }    
     else if (drawable->glTexture->sizeChanged) {
-        if (drawable->ahb != nullptr) 
-            reallocateTextureDirect(drawable->glTexture.get(), drawable->ahb);
-        else    
-            reallocateTexture(drawable->glTexture.get(), drawable->width, drawable->height);
-            
+        reallocateTextureDirect(drawable->glTexture, drawable->ahb);
         drawable->glTexture->sizeChanged = false;
     }
-        
-    if (drawable->glTexture->isDirty) {
-        updateTextureDrawable(drawable->glTexture.get(), drawable->width, drawable->height, drawable->data);
-        drawable->glTexture->isDirty = false;
-    }    
     
-    if (drawable->glTexture) {
-        XForm::set(tmpXForm1, x, y, drawable->width, drawable->height);
-        XForm::multiply(tmpXForm1, tmpXForm1, tmpXForm2);
-        renderDrawable(drawable->glTexture.get(), 6, tmpXForm1, isWindow, !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
-    }
-}
-
-void EGLRenderer::updateScene() {
-    renderableWindows.clear();
+    auto *glTexture = drawable->glTexture.get();
+    bool swapColors = !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+    int syncFd = -1;
     
-    auto &rootWindow = xserver->windowManager->getRootWindowRef();
-    collectRenderableWindows(rootWindow, rootWindow->x, rootWindow->y);
-}
-
-void EGLRenderer::collectRenderableWindows(const std::shared_ptr<Window>& window, int x, int y) {
-    if (!window->mapped || !window->inputOutput) 
-        return;
-    
-    if (window != xserver->windowManager->getRootWindowRef()) {
-        bool viewable = window->enabled;
-        bool renderable = window->width > 1 && window->height > 1;
-
-        if (viewable && renderable) {
-            auto renderableWindow = std::make_unique<struct RenderableWindow>();
-            renderableWindow->rootX = x;
-            renderableWindow->rootY = y;
-            renderableWindow->window = window;
-            renderableWindows.push_back(std::move(renderableWindow));
-        }    
-    }
-
-    for (const auto& child : window->children) {
-        collectRenderableWindows(child, child->x + x, child->y + y);
-    }
-}
-
-void EGLRenderer::updateWindowPosition(Window *window) {
-    for (const auto& renderableWindow : renderableWindows) {
-        if (renderableWindow->window.get() == window) {
-            renderableWindow->rootX = window->getRootX();
-            renderableWindow->rootY = window->getRootY();
-            break;
+    if (isWindow) {
+        auto effect = xserver->effectComposer->apply(drawable, this);
+        if (effect.first) {
+            glTexture = effect.first;
+            syncFd = effect.second;
+            swapColors = false;
         }
-    }
-}
-
-void EGLRenderer::init() {
-    EGLBoolean result;
-    
-    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY) {
-        printf("Failed to get default display");
-        return;
     }    
         
-    EGLint major, minor;
-    result = eglInitialize(display, &major, &minor);
-    if (result != EGL_TRUE) {
-        printf("Failed to initialize egl");
-        return;
+    if (glTexture) {
+        XForm::set(tmpXForm1, x, y, glTexture->width, glTexture->height);
+        XForm::multiply(tmpXForm1, tmpXForm1, tmpXForm2);
+        
+        if (syncFd > -1) {
+            EGLint attribs[] = { EGL_SYNC_NATIVE_FENCE_FD_ANDROID, syncFd, EGL_NONE };
+            EGLSyncKHR sync = eglCreateSyncKHR(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
+            eglWaitSyncKHR(display, sync, 0);
+            eglDestroySyncKHR(display, sync);
+        }
+        
+        renderDrawable(glTexture, 6, tmpXForm1, isWindow, swapColors);
     }
-    
-    printf("Initialized egl major %d minor %d", major, minor);
-    
-    int num_configs;
-    
-    const EGLint attrib_list[] = {
-        EGL_RED_SIZE, 8,
-        EGL_BLUE_SIZE, 8,
-        EGL_GREEN_SIZE, 8,
-        EGL_ALPHA_SIZE, 8,
-        EGL_DEPTH_SIZE, 0,
-        EGL_STENCIL_SIZE, 0,
-        EGL_NONE
-    };
-    
-    result = eglChooseConfig(display, attrib_list, &config, 1, &num_configs);
-    if (result != EGL_TRUE || num_configs < 0) {
-        printf("Failed to find suitable egl config");
-        return;
-    }
-    
-    const EGLint ctx_attrib_list[] = {
-        EGL_CONTEXT_CLIENT_VERSION, 2,
-        EGL_NONE
-    };
-    
-    eglBindAPI(EGL_OPENGL_ES_API);
-    
-    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx_attrib_list);
-    if (context == EGL_NO_CONTEXT) {
-        printf("Failed to create egl context");
-        return;
-    }
-    
-    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
-    
-    drawableShader = new DrawableShader();
-}
-
-void EGLRenderer::createEGLSurface(ANativeWindow *window) {
-    EGLBoolean result;
-    
-    surface = eglCreateWindowSurface(display, config, window, nullptr);
-    if (surface == EGL_NO_SURFACE) {
-        printf("Failed to create window surface");
-        return;
-    }
-    
-    result = eglMakeCurrent(display, surface, surface, context);
-    if (result != EGL_TRUE) {
-        printf("Failed to make context current");
-        return;
-    }
-
-    glFrontFace(GL_CCW);
-    glDisable(GL_CULL_FACE);
-
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(false);
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors) {
@@ -537,43 +559,22 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
         eglDestroyImageKHR(display, texture->eglImage);
         return nullptr;
     }
+    
+    AHardwareBuffer_Desc outDesc{};
+    AHardwareBuffer_describe(hardwareBuffer, &outDesc);
+    
+    texture->width = outDesc.width;
+    texture->height = outDesc.height;
 
     glBindTexture(GL_TEXTURE_2D, 0);
     
     return texture;
 }
 
-std::unique_ptr<GLTexture> EGLRenderer::allocateTexture(int width, int height) {
-    std::unique_ptr<GLTexture> texture = std::make_unique<GLTexture>();
-    
-    glGenTextures(1, (GLuint *)&texture->id);
-    
-    glActiveTexture(GL_TEXTURE0);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glBindTexture(GL_TEXTURE_2D, texture->id);
-
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, textureFilter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, textureFilter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR);
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-    
-    return texture;
-}
-
-void EGLRenderer::reallocateTexture(GLTexture *texture, int width, int height) {
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture->id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
-    glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer) {
+void EGLRenderer::reallocateTextureDirect(std::unique_ptr<GLTexture>& texture, AHardwareBuffer* hardwareBuffer) {
     if (!hardwareBuffer || !display) {
-        destroyTexture(texture);
+        destroyTexture(texture.get());
+        texture.reset();
         return;
     }
     
@@ -581,7 +582,8 @@ void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* h
 
     EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hardwareBuffer);
     if (!clientBuffer) {
-        destroyTexture(texture);
+        destroyTexture(texture.get());
+        texture.reset();
         return;
     }
     
@@ -589,7 +591,8 @@ void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* h
     
     texture->eglImage = eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, attribList);
     if (!texture->eglImage) {
-        destroyTexture(texture);
+        destroyTexture(texture.get());
+        texture.reset();
         return;
     }
     
@@ -598,19 +601,18 @@ void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* h
 
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
     if (glGetError() != GL_NO_ERROR) {
-        destroyTexture(texture);
+        destroyTexture(texture.get());
+        texture.reset();
         return;
     }
+    
+    AHardwareBuffer_Desc outDesc{};
+    AHardwareBuffer_describe(hardwareBuffer, &outDesc);
+    
+    texture->width = outDesc.width;
+    texture->height = outDesc.height;
 
     glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-void EGLRenderer::destroyTexture(std::unique_ptr<GLTexture> texture) {
-    if (!texture) 
-        return;
-    
-    glDeleteTextures(1, (GLuint *)&texture->id);
-    eglDestroyImageKHR(display, texture->eglImage);
 }
 
 void EGLRenderer::destroyTexture(GLTexture *texture) {
@@ -621,10 +623,11 @@ void EGLRenderer::destroyTexture(GLTexture *texture) {
     eglDestroyImageKHR(display, texture->eglImage);
 }
 
-void EGLRenderer::updateTextureDrawable(GLTexture *texture, int width, int height, void *data) {
-    glBindTexture(GL_TEXTURE_2D, texture->id);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA_EXT, GL_UNSIGNED_BYTE, data);
-    glBindTexture(GL_TEXTURE_2D, 0);
+void EGLRenderer::destroyTexture(std::unique_ptr<GLTexture> texture) {
+    if (!texture) 
+        return;
+    
+    destroyTexture(texture.get());
 }
 
 void EGLRenderer::destroyEGLSurface() {
