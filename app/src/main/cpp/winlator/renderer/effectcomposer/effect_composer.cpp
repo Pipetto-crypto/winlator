@@ -14,7 +14,7 @@
 #define LOG_TAG "EffectComposer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
-static bool enable_validation = false;
+static bool enable_validation = true;
 
 static const std::vector<const char *> layerNames = {
     "VK_LAYER_KHRONOS_validation"
@@ -495,7 +495,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         VkDescriptorImageInfo srcImageInfo{};
         srcImageInfo.sampler = src->sampler;
         srcImageInfo.imageView = src->imageView;
-        srcImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
         VkDescriptorImageInfo dstImageInfo{};
         dstImageInfo.imageView = dst->imageView;
@@ -545,7 +545,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         VkDescriptorImageInfo srcImageInfo{};
         srcImageInfo.sampler = src->sampler;
         srcImageInfo.imageView = src->imageView;
-        srcImageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
         VkDescriptorImageInfo dstImageInfo{};
         dstImageInfo.imageView = dst->imageView;
@@ -737,13 +737,20 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
         if (i == (effects.size() - 1)) {
             descriptorSet = composerTexture->getOutputSet(srcTexture);
             dstTexture = composerTexture->getOutput();
+            
+            srcTexture->transition(commandBuffer, srcTexture == composerTexture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+            dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+    
             effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
             break;
         }
         
         descriptorSet = composerTexture->getStagingSet(srcTexture);
         dstTexture = composerTexture->getStaging();
-            
+        
+        srcTexture->transition(commandBuffer, srcTexture == composerTexture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+        
         effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
             
         srcTexture = dstTexture;
@@ -847,12 +854,19 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
         if (i == (effects.size() - 1)) {
             descriptorSet = composerTexture->getOutputSet(srcTexture);
             dstTexture = composerTexture->getOutput();
+            
+            srcTexture->transition(commandBuffer, srcTexture == composerTexture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+            dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+            
             effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
             break;
         }
         
         descriptorSet = composerTexture->getStagingSet(srcTexture);
         dstTexture = composerTexture->getStaging();
+        
+        srcTexture->transition(commandBuffer, srcTexture == composerTexture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
             
         effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
             
