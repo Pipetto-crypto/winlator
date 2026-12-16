@@ -23,12 +23,9 @@ void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
     if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused)
         self->xserver->cursorLock.notify();
     
-    {
-        auto lock = self->xserver->windowLock.lock();
-        if (!self->presentQueue->empty() && self->presentRR) {
-            self->requestUpdate = true;
-            self->xserver->windowLock.notify();
-        }
+    if (!self->presentQueue->empty() && self->presentRR) {
+        self->requestUpdate = true;
+        self->xserver->windowLock.notify();
     }
     
     self->xserver->funcTable->pfnAChoreographerPostFrameCallback64(self->choreographer, DisplayX::onFrameCallback64, self);
@@ -47,16 +44,11 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
     
     size_t index = self->xserver->funcTable->pfnAChoreographerGetPreferredTimelineIndex(callbackData);
     AVsyncId id = self->xserver->funcTable->pfnAChoreographerGetFrameTimelineVsyncId(callbackData, index);
+    self->presentQueue->setVsyncId(id);
     
-    {
-        auto lock = self->xserver->windowLock.lock();
-        
-        self->presentQueue->setVsyncId(id);
-        
-        if (!self->presentQueue->empty() && self->presentRR) {
-            self->requestUpdate = true;
-            self->xserver->windowLock.notify();
-        }
+    if (!self->presentQueue->empty() && self->presentRR) {
+        self->requestUpdate = true;
+        self->xserver->windowLock.notify();
     }
     
     self->xserver->funcTable->pfnAChoreographerPostVsyncCallback(self->choreographer, DisplayX::onVsyncCallback, self);
@@ -122,9 +114,12 @@ void DisplayX::networkThreadLoop() {
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
         if (stopped) {
             printf("Stopping networkThread");
+            
             swapchainManager->destroy();
             delete swapchainManager;
+            
             xserver->detachEnv();
+            
             return;
         }
         

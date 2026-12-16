@@ -26,6 +26,7 @@ void PresentQueue::pushInternal(std::unique_ptr<PresentRequest> request, bool si
                     
     if (queue.empty()) {
         queue.push_back(std::move(request));
+        pendingRequests++;
         return;
     }
                     
@@ -40,6 +41,7 @@ void PresentQueue::pushInternal(std::unique_ptr<PresentRequest> request, bool si
     }
                     
     queue.push_back(std::move(request));
+    pendingRequests++;
 }
 
 void PresentQueue::addRequest(Drawable *drawable, DisplayXSwapchain *swapchain, uint32_t index, uint64_t presentId, int syncFence, bool singleElement) {
@@ -78,7 +80,8 @@ void PresentQueue::removeRequest(Window *window) {
         if (request->sync_fence >= 0)
             close(request->sync_fence);
     }
-                    
+    
+    pendingRequests -= it->second.size();
     it->second.clear();
                     
     auto itv = std::find(mUpdatedWindows.begin(), mUpdatedWindows.end(), window);
@@ -98,7 +101,9 @@ std::deque<std::unique_ptr<PresentRequest>> PresentQueue::getLast() {
     auto it = mUpdatableWindows.find(lastUpdatedWindow);
     if (it == mUpdatableWindows.end() || it->second.empty())
         return {};
-                    
+        
+    pendingRequests -= it->second.size();
+        
     return std::exchange(it->second, {});
 }
 
@@ -112,6 +117,8 @@ std::deque<std::unique_ptr<PresentRequest>> PresentQueue::buildWindowTree() {
             continue;
                             
         auto &queue = it->second;
+        pendingRequests -= queue.size();
+        
         if (out.empty()) {
             out.swap(queue);
         }
