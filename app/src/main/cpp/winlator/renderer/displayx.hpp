@@ -117,7 +117,7 @@ class DisplayX {
         static void onFrameCallback64(int64_t, void *);
         static void onVsyncCallback(const AChoreographerFrameCallbackData *, void *);
         static void onCompleteCallback(void *, ASurfaceTransactionStats *);
-        int64_t getCurrentTimeNanos();
+        
         bool isPerformanceHintAPIAvailable();
         
         void createRootWindowControl();

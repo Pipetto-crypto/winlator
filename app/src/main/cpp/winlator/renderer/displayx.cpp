@@ -5,7 +5,7 @@
 #define LOG_TAG "DisplayX"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
-int64_t DisplayX::getCurrentTimeNanos() {
+static int64_t getCurrentTimeNanos() {
     struct timespec ts{};
     
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -20,38 +20,14 @@ void DisplayX::onFrameCallback64(int64_t frameTimeNanos, void* data) {
     if (self->stopped)
         return;
         
-    if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused) {
+    if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused)
         self->xserver->cursorLock.notify();
-    }
     
     {
         auto lock = self->xserver->windowLock.lock();
         if (!self->presentQueue->empty() && self->presentRR) {
             self->requestUpdate = true;
             self->xserver->windowLock.notify();
-        }
-    }
-    
-    if (self->isPerformanceHintAPIAvailable() && self->perfMode && !self->performanceHintSession) {
-        self->performanceHintManager = self->xserver->funcTable->pfnAPerformanceHintGetManager();
-        float targetFloat = self->xserver->refreshRate * 100.0f;
-        int64_t targetWorkDuration = static_cast<int64_t>(1000000000.0f / targetFloat);
-    
-        int tid = gettid();
-        std::vector<int32_t> tids{tid};
-        self->performanceHintSession = self->xserver->funcTable->pfnAPerformanceHintCreateSession(self->performanceHintManager,
-            tids.data(), tids.size(), targetWorkDuration);
-    }     
-    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentQueue->empty() && !self->presentRR))) {
-        if (self->previousReportedWorkTime == 0) {
-            auto currentTime = self->getCurrentTimeNanos();
-            self->previousReportedWorkTime = currentTime;
-        }     
-        else {
-            auto currentTime = self->getCurrentTimeNanos();
-            auto elapsed = currentTime - self->previousReportedWorkTime;
-            self->xserver->funcTable->pfnAPerformanceHintReportActualWorkDuration(self->performanceHintSession, elapsed);
-            self->previousReportedWorkTime = currentTime;
         }
     }
     
@@ -66,9 +42,8 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
     if (self->stopped)
         return;    
    
-    if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused) {
+    if (self->cursorUpdate && self->xserver->cursorManager->control && !self->paused)
         self->xserver->cursorLock.notify();
-    }
     
     size_t index = self->xserver->funcTable->pfnAChoreographerGetPreferredTimelineIndex(callbackData);
     AVsyncId id = self->xserver->funcTable->pfnAChoreographerGetFrameTimelineVsyncId(callbackData, index);
@@ -81,29 +56,6 @@ void DisplayX::onVsyncCallback(const AChoreographerFrameCallbackData* callbackDa
         if (!self->presentQueue->empty() && self->presentRR) {
             self->requestUpdate = true;
             self->xserver->windowLock.notify();
-        }
-    }
-    
-    if (self->isPerformanceHintAPIAvailable() && self->perfMode && !self->performanceHintSession) {
-        self->performanceHintManager = self->xserver->funcTable->pfnAPerformanceHintGetManager();
-        float targetFloat = self->xserver->refreshRate * 100.0f;
-        int64_t targetWorkDuration = static_cast<int64_t>(1000000000.0f / targetFloat);
-    
-        int tid = gettid();
-        std::vector<int32_t> tids{tid};
-        self->performanceHintSession = self->xserver->funcTable->pfnAPerformanceHintCreateSession(self->performanceHintManager,
-            tids.data(), tids.size(), targetWorkDuration);
-    }     
-    else if (self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession && ((self->requestUpdate && self->presentRR) || (!self->presentQueue->empty() && !self->presentRR))) {
-        if (self->previousReportedWorkTime == 0) {
-            auto currentTime = self->getCurrentTimeNanos();
-            self->previousReportedWorkTime = currentTime;
-        }     
-        else {
-            auto currentTime = self->getCurrentTimeNanos();
-            auto elapsed = currentTime - self->previousReportedWorkTime;
-            self->xserver->funcTable->pfnAPerformanceHintReportActualWorkDuration(self->performanceHintSession, elapsed);
-            self->previousReportedWorkTime = currentTime;
         }
     }
     
@@ -166,7 +118,6 @@ void DisplayX::networkThreadLoop() {
     int n;
     
     JNIEnv *env = xserver->getEnv();
-    ASurfaceTransaction *presentTransaction = xserver->funcTable->pfnASurfaceTransactionCreate();
        
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
         if (stopped) {
@@ -407,6 +358,16 @@ void DisplayX::networkThreadLoop() {
 void DisplayX::windowThreadLoop() {
     bool restoreState = false;
     
+    if (isPerformanceHintAPIAvailable() && perfMode && !performanceHintSession) {
+        performanceHintManager = xserver->funcTable->pfnAPerformanceHintGetManager();
+        float targetFloat = xserver->refreshRate * 100.0f;
+        int64_t targetWorkDuration = static_cast<int64_t>(1000000000.0f / targetFloat);
+    
+        int tid = gettid();
+        std::vector<int32_t> tids{tid};
+        performanceHintSession = xserver->funcTable->pfnAPerformanceHintCreateSession(performanceHintManager, tids.data(), tids.size(), targetWorkDuration);
+    }     
+    
     while (true) {
         std::function<void()> func = nullptr;
         std::deque<std::unique_ptr<PresentRequest>> requests;
@@ -568,19 +529,36 @@ void DisplayX::windowThreadLoop() {
             }
         }
         
-        if (!completeContext->isEmpty()) {
-            completeContext->contextQueue = contextQueue;
+        if (hasRequests) {
+            completeContext->self = this;
             contextQueue->insert(completeContext.get());
             xserver->funcTable->pfnASurfaceTransactionSetOnComplete(windowTransaction, completeContext.release(), DisplayX::onCompleteCallback);
-        }
-       
-        if (hasRequests)
             xserver->funcTable->pfnASurfaceTransactionApply(windowTransaction);    
+        }
     }
 }
 
 void DisplayX::onCompleteCallback(void *context, ASurfaceTransactionStats *stats) {
     std::unique_ptr<OnCompleteContext> completeContext(static_cast<OnCompleteContext *>(context));
+    auto *self = completeContext->self;
+    
+    if (self && self->isPerformanceHintAPIAvailable() && self->perfMode && self->performanceHintSession) {
+        if (self->previousReportedWorkTime == 0) {
+            auto currentTime = getCurrentTimeNanos();
+            self->previousReportedWorkTime = currentTime;
+        }     
+        else {
+            auto currentTime = getCurrentTimeNanos();
+            auto treshold{1000000000.0f / self->xserver->refreshRate};
+            
+            auto elapsed = currentTime - self->previousReportedWorkTime;
+            
+            if (elapsed > treshold)
+                self->xserver->funcTable->pfnAPerformanceHintReportActualWorkDuration(self->performanceHintSession, elapsed);
+            
+            self->previousReportedWorkTime = currentTime;
+        }
+    }
     
     for (auto it = completeContext->requests.begin(); it != completeContext->requests.end(); it++) {
         char buf[1024];
@@ -606,7 +584,7 @@ void DisplayX::onCompleteCallback(void *context, ASurfaceTransactionStats *stats
         send(it->second->clientFd, buf, start, MSG_NOSIGNAL);
     }
     
-    completeContext->contextQueue->remove(completeContext.get());
+    self->contextQueue->remove(completeContext.get());
 }
 
 void DisplayX::cursorThreadLoop() {
