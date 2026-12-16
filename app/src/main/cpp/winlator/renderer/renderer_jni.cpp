@@ -341,11 +341,11 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowI
     if (!window) 
         return;
     
-    auto directContent = window->directContents[drawableId].get();
-    if (!directContent) 
+    auto it = window->directContents.find(drawableId);
+    if (it == window->directContents.end())
         return;
     
-    window->externalContent = directContent;
+    window->externalContent = it->second.get();
     
     if (xserver->isDisplayX())
         xserver->displayX->requestWindowUpdate(window);
@@ -358,6 +358,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env,
     auto window = xserver->windowManager->getWindow(windowId);
     if (!window) 
         return;
+    
+    auto it = window->directContents.find(drawableId);
+    if (it == window->directContents.end())
+        return;
+    
+    if (window->externalContent == it->second.get())    
+        window->externalContent = nullptr;
         
     window->directContents.erase(drawableId);
 }
