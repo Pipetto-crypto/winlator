@@ -66,7 +66,7 @@ CursorManager::CursorManager(XServer *xserver, JNIEnv *env, jobject context) {
     
     AHardwareBuffer_unlock(cursorDrawable->ahb, nullptr);
     
-    auto rootCursor = std::make_unique<struct Cursor>();
+    auto rootCursor = std::make_shared<struct Cursor>();
     rootCursor->id = cursorDrawable->id;
     rootCursor->image = std::move(cursorDrawable);
     rootCursor->hotspotX = 0;
@@ -74,11 +74,15 @@ CursorManager::CursorManager(XServer *xserver, JNIEnv *env, jobject context) {
     rootCursor->visible = true;
     
     this->pointer = std::make_unique<Pointer>(0, 0);
-    this->rootCursor = std::move(rootCursor);
+    
+    this->rootCursor = rootCursor;
+    this->cursors[rootCursor->id] = rootCursor;
 }
 
 CursorManager::~CursorManager() {
-    this->cursors.clear();
+    while (!cursors.empty())
+        removeCursor(cursors.begin()->second);
+    
     AHardwareBuffer_release(rootCursor->image->ahb);
 }
 
@@ -138,6 +142,25 @@ void CursorManager::removeCursor(JNIEnv *env, std::shared_ptr<Cursor> cursor) {
     this->cursors.erase(cursor->id);
     
     lock.unlock();
+    
+    if (!xserver->isDisplayX()) {
+        xserver->renderer->queueEvent([this, cursor] { 
+            if (cursor->image->glTexture)
+                xserver->renderer->destroyTexture(std::move(cursor->image->glTexture)); 
+        });
+    }
+    else {
+        xserver->displayX->queueCursorEvent([this, cursor] {
+            xserver->displayX->updateCursor(nullptr);
+        });
+    }
+}
+
+void CursorManager::removeCursor(std::shared_ptr<Cursor> cursor) {
+    {
+        auto lock = xserver->cursorLock.lock();
+        this->cursors.erase(cursor->id);
+    }
     
     if (!xserver->isDisplayX()) {
         xserver->renderer->queueEvent([this, cursor] { 

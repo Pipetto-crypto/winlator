@@ -46,21 +46,17 @@ void SwapchainManager::destroySwapchain(uint8_t id) {
     if (!swapchain)
         return;
     
-    auto *contextQueue = xserver->displayX->getContextQueue();
     auto *presentQueue = xserver->displayX->getPresentQueue();
-    if (!presentQueue || !contextQueue)
-        return;
-        
-    if (!contextQueue->isEmpty())
-        contextQueue->waitPending();
-        
+    
     if (swapchain->window) {
         auto lock = xserver->windowLock.lock();
         swapchain->window->parent->surface = nullptr;
         swapchain->window->externalContent = nullptr;
-        presentQueue->removeRequest(swapchain->window.get());
-    }
-    
+        
+        if (presentQueue)
+            presentQueue->removeRequest(swapchain->window.get());
+    }   
+        
     swapchain->images.clear();
     
     char buf[32];

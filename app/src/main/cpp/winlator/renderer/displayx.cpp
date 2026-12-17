@@ -112,18 +112,15 @@ void DisplayX::networkThreadLoop() {
     JNIEnv *env = xserver->getEnv();
        
     while ((n = epoll_wait(epollFd, events.data(), events.size(), -1))) {
-        if (stopped) {
-            printf("Stopping networkThread");
-            
-            swapchainManager->destroy();
-            delete swapchainManager;
-            
-            xserver->detachEnv();
-            
-            return;
-        }
-        
         for (int i = 0; i < n; i++) {
+            if (events[i].data.fd == stopFd) {
+                printf("Stopping networkThread");
+                swapchainManager->destroy();
+                delete swapchainManager;
+                xserver->detachEnv();
+                return;
+            }
+            
             if (events[i].data.fd == serverFd) {
                 if (events[i].events & EPOLLIN) {
                     printf("Received new client connection");
@@ -290,7 +287,13 @@ void DisplayX::networkThreadLoop() {
                             
                             printf("Queueing client swapchain destruction: id %d", id);
                                 
-                            queueWindowEvent([id, this] { swapchainManager->destroySwapchain(id); });
+                            queueWindowEvent([id, this] { 
+                                if (!contextQueue->isEmpty())
+                                    contextQueue->waitPending();
+                                
+                                swapchainManager->destroySwapchain(id); 
+                            });
+                            
                             break;
                         }
                         case DisplayXCodes::HDR_METADATA: {
@@ -374,14 +377,6 @@ void DisplayX::windowThreadLoop() {
         
         if (stopped) {
             printf("Stopping windowThread");
-            
-            for (const auto& entry : xserver->windowManager->getWindowTree()) {
-                auto window = entry.second.get();
-                if (!window->control)
-                    continue;
-                    
-                window->control.reset();
-            }
             
             if (xserver->cursorManager->control)
                 destroyRootCursorControl();
@@ -721,6 +716,9 @@ DisplayX::DisplayX(XServer *xserver) {
 void DisplayX::stop() {
     stopped = true;
     
+    if (!contextQueue->isEmpty())
+        contextQueue->waitPending();
+    
     if (isPerformanceHintAPIAvailable() && performanceHintSession) {
         xserver->funcTable->pfnAPerformanceHintCloseSession(performanceHintSession);
         performanceHintSession = nullptr;
@@ -731,11 +729,19 @@ void DisplayX::stop() {
     
     networkThread.join();
     
-    xserver->windowLock.notify();
-    windowThread.join();
+    {
+        auto lock = xserver->cursorLock.lock();
+        xserver->cursorLock.notify();
+    }
     
-    xserver->cursorLock.notify();
     cursorThread.join();
+    
+    {
+        auto lock = xserver->windowLock.lock();
+        xserver->windowLock.notify();
+    }
+    
+    windowThread.join();
     
     close(stopFd);   
     close(epollFd);

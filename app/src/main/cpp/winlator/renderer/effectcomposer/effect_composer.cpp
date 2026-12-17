@@ -1006,4 +1006,16 @@ EffectComposer::EffectComposer(XServer *xserver, JNIEnv *env) {
     initialized = true;
 }
 
+EffectComposer::~EffectComposer() {
+    vkDeviceWaitIdle(device);
+    
+    effects.clear();
+    
+    poolsBuffer.clear(device);
+    
+    vkDestroyCommandPool(device, commandPool, nullptr);
+    vkDestroyDevice(device, nullptr);
+    vkDestroyInstance(instance, nullptr);
+}
+
 

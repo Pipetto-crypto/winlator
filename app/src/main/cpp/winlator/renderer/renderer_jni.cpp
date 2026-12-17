@@ -298,11 +298,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) {
-    if (xserver->isDisplayX())
-        xserver->displayX->stop();
-    else    
-        xserver->renderer->stop();
-    
     xserver->destroy(env);
     delete xserver;
 }

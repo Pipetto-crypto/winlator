@@ -62,4 +62,5 @@ class EffectComposer {
         void reloadEffects(JNIEnv *env);
         
         EffectComposer(XServer *xserver, JNIEnv *env);
+        ~EffectComposer();
 };

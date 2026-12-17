@@ -98,6 +98,24 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
  }
  
  void XServer::destroy(JNIEnv *env) {
+    if (cursorManager)    
+        delete cursorManager;
+        
+    if (windowManager)    
+        delete windowManager;
+     
+    if (effectComposer)     
+        delete effectComposer;
+        
+    if (isDisplayX()) {
+        displayX->stop();
+        delete displayX;
+    }    
+    else {
+        renderer->stop();    
+        delete renderer;
+    }    
+        
     if (jniTable) {
         jniTable->destroy(env);
         delete jniTable;
@@ -105,21 +123,6 @@ void XServer::init(JNIEnv *env, jobject context, jobject xServer) {
     
     if (funcTable)
         delete funcTable;
-    
-    if (renderer)    
-        delete renderer;
-    
-    if (displayX)    
-        delete displayX;
-        
-    if (effectComposer)     
-        delete effectComposer;
-        
-    if (cursorManager)    
-        delete cursorManager;
-        
-    if (windowManager)    
-        delete windowManager;
         
     if (screenConfigObj)    
         env->DeleteGlobalRef(screenConfigObj);

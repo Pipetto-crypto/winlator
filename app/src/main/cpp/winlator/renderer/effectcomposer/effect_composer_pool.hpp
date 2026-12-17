@@ -55,10 +55,11 @@ class DescriptorPoolBuffer {
         std::unordered_map<VkDescriptorSet, DescriptorPool *> bindedSets;
             
     public:
-        void addNew(VkDevice device); 
-        DescriptorPool *findFreePool(VkDevice device); 
-        DescriptorPool *getPoolForSet(VkDescriptorSet descriptorSet); 
-        void addDescriptorBinding(VkDescriptorSet descriptorSet, DescriptorPool *pool);
-        void removeDescriptorBinding(VkDescriptorSet descriptorSet); 
-        void removeCurrent(VkDevice device);
+        void addNew(VkDevice); 
+        DescriptorPool *findFreePool(VkDevice); 
+        DescriptorPool *getPoolForSet(VkDescriptorSet); 
+        void addDescriptorBinding(VkDescriptorSet, DescriptorPool *);
+        void removeDescriptorBinding(VkDescriptorSet); 
+        void removeCurrent(VkDevice);
+        void clear(VkDevice);
 };

@@ -107,8 +107,6 @@ void EGLRenderer::updateWindowPosition(Window *window) {
     }
 }
 
-
-
 void EGLRenderer::init() {
     EGLBoolean result;
     
@@ -226,24 +224,6 @@ void EGLRenderer::renderingThreadLoop() {
         
         if (stopped) {
             printf("Stopping renderingThread");
-            
-            for (const auto& entry : xserver->windowManager->getWindowTree()) {
-                auto window = entry.second.get();
-                
-                if (window->drawable)
-                    destroyTexture(std::move(window->drawable->glTexture));
-            }
-            
-            for (const auto& entry : xserver->cursorManager->getCursorTree()) {
-                auto cursor = entry.second.get();
-                
-                if (cursor->image)
-                    destroyTexture(std::move(cursor->image->glTexture));
-            }
-            
-            auto rootCursor = xserver->cursorManager->getRootCursor();
-            if (rootCursor && rootCursor->image)
-                destroyTexture(std::move(rootCursor->image->glTexture));
             
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             destroyEGLSurface();

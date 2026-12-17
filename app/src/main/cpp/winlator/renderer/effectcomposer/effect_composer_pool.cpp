@@ -55,3 +55,12 @@ void DescriptorPoolBuffer::removeCurrent(VkDevice device) {
                 
     vkDestroyDescriptorPool(device, descriptorPool->handle, nullptr);
 }
+
+void DescriptorPoolBuffer::clear(VkDevice device) {
+    bindedSets.clear();
+    
+    for (auto& pool : pools)
+        vkDestroyDescriptorPool(device, pool->handle, nullptr);
+     
+     pools.clear();
+}

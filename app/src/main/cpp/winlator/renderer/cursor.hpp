@@ -37,7 +37,7 @@ struct Window;
 class CursorManager {
     private:
         std::unordered_map<int, std::shared_ptr<Cursor>> cursors;
-        std::unique_ptr<Cursor> rootCursor;
+        std::shared_ptr<Cursor> rootCursor;
         XServer *xserver;
         
     public: 
@@ -47,6 +47,7 @@ class CursorManager {
         void createCursor(JNIEnv *, jobject);
         void bindCursor(std::shared_ptr<Cursor>, Window *, bool);
         void removeCursor(JNIEnv *env, std::shared_ptr<Cursor>);
+        void removeCursor(std::shared_ptr<Cursor>);
         
         Cursor *getRootCursor();
         std::shared_ptr<Cursor> getCursor(int);
