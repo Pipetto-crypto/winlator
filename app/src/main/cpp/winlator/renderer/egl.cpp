@@ -81,7 +81,7 @@ void EGLRenderer::collectRenderableWindows(const std::shared_ptr<Window>& window
     
     if (window != xserver->windowManager->getRootWindowRef()) {
         bool viewable = window->enabled;
-        bool renderable = window->width > 1 && window->height > 1;
+        bool renderable = window->isRenderable();
 
         if (viewable && renderable) {
             auto renderableWindow = std::make_unique<struct RenderableWindow>();
@@ -415,10 +415,7 @@ void EGLRenderer::renderWindows() {
         if (!window) 
             continue;
             
-        if (!window->hasContent && !window->hasExternalContents()) 
-            continue;
-            
-        if (window->isHidden()) 
+        if (!window->canPresent())
             continue;
         
         if (window->hasExternalContents())

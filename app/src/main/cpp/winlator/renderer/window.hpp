@@ -36,14 +36,17 @@ struct Window : std::enable_shared_from_this<Window> {
     
     std::unordered_map<int, std::unique_ptr<struct Drawable>> directContents;
     Drawable *externalContent;
-    
         
     bool hasExternalContents() {
         return externalContent != nullptr;
     }
     
+    bool isRenderable() {
+        return width > 1 && height > 1;
+    }
+    
     bool isSurface() {
-        return hasExternalContents() && width > 1 && height > 1;
+        return hasExternalContents() && isRenderable();
     }
     
     bool hasSurface() {
@@ -52,6 +55,10 @@ struct Window : std::enable_shared_from_this<Window> {
     
     bool isHidden() {
         return hasSurface() && this->width == surface->width && this->height == surface->height;
+    }
+    
+    bool canPresent() {
+        return mapped && inputOutput && enabled && isRenderable() && !isHidden() && (hasContent || hasExternalContents());
     }
     
     int getRootX() {
