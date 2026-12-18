@@ -184,6 +184,18 @@ public class Window extends XResource {
         Property property = getProperty(Atom.getId("_NET_WM_HWND"));
         return property != null ? property.getLong(0) : 0;
     }
+    
+    public String[] getWMStateValues() {
+        ArrayList<String> values = new ArrayList<>();
+        Property property = getProperty(Atom.getId("_NET_WM_STATE"));
+        
+        ArrayList<Integer> atoms = property.getIntArray();
+        for (int atom : atoms) {
+            values.add(Atom.getName(atom));
+        }
+        
+        return values.toArray(new String[0]);
+    }
 
     public boolean isApplicationWindow() {
         int windowGroup = getWMHintsValue(WMHints.WINDOW_GROUP);

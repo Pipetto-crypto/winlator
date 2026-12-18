@@ -435,3 +435,29 @@ Java_com_winlator_cmod_widget_XServerView_nativeReloadEffects(JNIEnv *env, jclas
     else 
         xserver->renderer->requestRenderer();
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_nativeSetWMState(JNIEnv *env, jclass obj, jint id, jobjectArray states) {
+    auto window = xserver->windowManager->getWindow(id);
+    if (!window)
+        return;
+    
+    window->states.clear();
+    
+    jsize size = env->GetArrayLength(states);
+    window->states.reserve(size);
+    
+    for (jsize i = 0; i < size; i++) {
+        jstring item = static_cast<jstring>(env->GetObjectArrayElement(states, i));
+        if (!item)
+            continue;
+            
+        const char* chars = env->GetStringUTFChars(item, nullptr);
+        if (chars) {
+            window->states.emplace_back(chars);
+            env->ReleaseStringUTFChars(item, chars);
+        }
+        
+        env->DeleteLocalRef(item);
+    }
+}

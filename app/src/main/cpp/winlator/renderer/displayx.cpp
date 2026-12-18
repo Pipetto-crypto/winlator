@@ -472,7 +472,7 @@ void DisplayX::windowThreadLoop() {
             auto drawable = presentRequest->drawable;
             if (!drawable) 
                 continue;
-        
+                
             if (presentRequest->swapchain)
                 xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control.get(), colorSpaceToADataSpace(presentRequest->swapchain->colorSpace));
                 

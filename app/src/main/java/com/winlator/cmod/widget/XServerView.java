@@ -190,6 +190,9 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     public void onModifyWindowProperty(Window window, Property property) {
         if (property.nameAsString().equals("WM_CLASS"))
             nativeSetWindowClassName(window.id, property.toString());
+            
+        if (property.nameAsString().equals("_NET_WM_STATE"))
+            nativeSetWMState(window.id, window.getWMStateValues());
     }
     
     @Override
@@ -280,4 +283,6 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     public native static void nativeCompositeRedirect(int srcDrawableId, int dstDrawableId, short dstX, short dstY);
     @FastNative
     public native static void nativeReloadEffects();
+    @FastNative
+    public native static void nativeSetWMState(int windowId, String[] states);
 }

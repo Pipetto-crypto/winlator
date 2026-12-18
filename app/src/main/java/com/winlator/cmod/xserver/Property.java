@@ -8,6 +8,8 @@ import com.winlator.cmod.core.StringUtils;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 
 public class Property {
     public enum Mode {REPLACE, PREPEND, APPEND}
@@ -87,6 +89,17 @@ public class Property {
 
     public int getInt(int index) {
         return data.getInt(index * 4);
+    }
+    
+    public ArrayList<Integer> getIntArray() {
+        ArrayList<Integer> values = new ArrayList<Integer>();
+        
+        for (int i = 0, size = data.capacity() / (format.value >> 3); i < size; i++) {
+            values.add(data.getInt());
+        }
+        
+        data.rewind();
+        return values;
     }
 
     public long getLong(int index) {

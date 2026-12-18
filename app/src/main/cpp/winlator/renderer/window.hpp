@@ -25,6 +25,7 @@ struct Window : std::enable_shared_from_this<Window> {
     bool compositeRedirected;
     bool hasContent;
     bool enabled;
+    std::vector<std::string> states;
     
     std::shared_ptr<Window> parent;
     std::vector<std::shared_ptr<Window>> children;
@@ -117,6 +118,10 @@ struct Window : std::enable_shared_from_this<Window> {
     
     bool isOnTop() {
         return this->parent->children.back().get() == this;
+    }
+    
+    bool isFullScreen() {
+        return std::find(states.begin(), states.end(), "_NET_WM_STATE_FULLSCREEN") != states.end();
     }
 };
 
