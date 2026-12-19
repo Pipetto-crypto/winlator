@@ -461,3 +461,19 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetWMState(JNIEnv *env, jclass o
         env->DeleteLocalRef(item);
     }
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_nativeSetMotifWMHints(JNIEnv *env, jclass obj, jint id, jlongArray hints) {
+    auto window = xserver->windowManager->getWindow(id);
+    if (!window || !hints)
+        return;
+
+    jlong values[5];
+    env->GetLongArrayRegion(hints, 0, 5, values);
+
+    window->motifWMHints.flags = static_cast<uint32_t>(values[0]);
+    window->motifWMHints.functions = static_cast<uint32_t>(values[1]);
+    window->motifWMHints.decorations = static_cast<uint32_t>(values[2]);
+    window->motifWMHints.inputMode = static_cast<int32_t>(values[3]);
+    window->motifWMHints.status = static_cast<uint32_t>(values[4]);
+}

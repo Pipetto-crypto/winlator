@@ -196,6 +196,21 @@ public class Window extends XResource {
         
         return values.toArray(new String[0]);
     }
+    
+    public long[] getMotifWMHints() {
+        long[] hints = new long[5];
+        Property property = getProperty(Atom.getId("_MOTIF_WM_HINTS"));
+        if (property == null) return hints;
+        
+        for (int i = 0; i < 5; i++) {
+            int value = property.getInt(i);
+            hints[i] = (i == 3) ? value : Integer.toUnsignedLong(value);
+        }
+        
+        Log.d("Window", "Window " + id + " Motif WMHints flags " + hints[0] + " functions " + hints[1] + " decorations " + hints[2]);
+        
+        return hints;
+    }
 
     public boolean isApplicationWindow() {
         int windowGroup = getWMHintsValue(WMHints.WINDOW_GROUP);
