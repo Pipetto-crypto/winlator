@@ -17,12 +17,17 @@ import com.winlator.cmod.xserver.events.ReparentNotify;
 import com.winlator.cmod.xserver.events.ResizeRequest;
 import com.winlator.cmod.xserver.events.UnmapNotify;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public class WindowManager extends XResourceManager {
     public enum FocusRevertTo {NONE, POINTER_ROOT, PARENT}
     public final Window rootWindow;
+    public final Window wmWindow;
     private final SparseArray<Window> windows = new SparseArray<>();
     public final DrawableManager drawableManager;
     private Window focusedWindow;
@@ -55,11 +60,32 @@ public class WindowManager extends XResourceManager {
 
     public WindowManager(ScreenInfo screenInfo, DrawableManager drawableManager) {
         this.drawableManager = drawableManager;
-        int id = IDGenerator.generate();
-        Drawable drawable = drawableManager.createDrawable(id, screenInfo.width, screenInfo.height, drawableManager.getVisual());
-        rootWindow = new Window(id, drawable, 0, 0, screenInfo.width, screenInfo.height, null);
+        
+        int rootWindowId = IDGenerator.generate();
+        Drawable rootDrawable = drawableManager.createDrawable(rootWindowId, screenInfo.width, screenInfo.height, drawableManager.getVisual());
+        rootWindow = new Window(rootWindowId, rootDrawable, 0, 0, screenInfo.width, screenInfo.height, null);
         rootWindow.attributes.setMapped(true);
-        windows.put(id, rootWindow);
+        
+        ArrayList<Integer> supportedAtoms = new ArrayList<>(Arrays.asList(Atom.getId("_NET_WM_STATE"), Atom.getId("_NET_WM_STATE_FULLSCREEN"), Atom.getId("_NET_WM_STATE_ABOVE"), Atom.getId("_NET_WM_STATE_BELOW"), Atom.getId("_NET_WM_STATE_MAXIMIZED_HORZ"), Atom.getId("_NET_WM_STATE_MAXIMIZED_VERT")));
+        ByteBuffer atomsData = ByteBuffer.allocate(supportedAtoms.size() * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int atom : supportedAtoms) atomsData.putInt(atom);
+        rootWindow.modifyProperty(Atom.getId("_NET_SUPPORTED"), Atom.getId("ATOM"), Property.Format.INT_ARRAY, Property.Mode.REPLACE, atomsData.array());
+        
+        windows.put(rootWindowId, rootWindow);
+        
+        int wmWindowId = IDGenerator.generate();
+        Drawable wmDrawable = drawableManager.createDrawable(wmWindowId, (short)1, (short)1, drawableManager.getVisual());
+        wmWindow = new Window(wmWindowId, wmDrawable, 0, 0, 1, 1, null);
+        wmWindow.attributes.setMapped(false);
+        
+        atomsData = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+        atomsData.putInt(wmWindowId);
+        rootWindow.modifyProperty(Atom.getId("_NET_SUPPORTING_WM_CHECK"), Atom.getId("WINDOW"), Property.Format.INT_ARRAY, Property.Mode.REPLACE, atomsData.array());
+        wmWindow.modifyProperty(Atom.getId("_NET_SUPPORTING_WM_CHECK"), Atom.getId("WINDOW"), Property.Format.INT_ARRAY, Property.Mode.REPLACE, atomsData.array());
+        wmWindow.modifyProperty(Atom.getId("_NET_WM_NAME"), Atom.getId("UTF8_STRING"), Property.Format.BYTE_ARRAY, Property.Mode.REPLACE, "Winlator".getBytes(StandardCharsets.UTF_8));
+        
+        rootWindow.addChild(wmWindow);
+        windows.put(wmWindowId, wmWindow);
     }
 
     public Window getWindow(int id) {

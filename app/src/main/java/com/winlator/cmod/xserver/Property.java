@@ -94,11 +94,12 @@ public class Property {
     public ArrayList<Integer> getIntArray() {
         ArrayList<Integer> values = new ArrayList<Integer>();
         
+        data.rewind();
         for (int i = 0, size = data.capacity() / (format.value >> 3); i < size; i++) {
             values.add(data.getInt());
         }
-        
         data.rewind();
+        
         return values;
     }
 

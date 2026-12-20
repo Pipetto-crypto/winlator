@@ -3,6 +3,8 @@ package com.winlator.cmod.xserver;
 import android.util.Log;
 import android.util.SparseArray;
 
+import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.xserver.events.Event;
 import com.winlator.cmod.xserver.events.PropertyNotify;
 
@@ -157,6 +159,7 @@ public class Window extends XResource {
 
     public String getName() {
         Property property = getProperty(Atom.getId("WM_NAME"));
+        if (property == null) property = getProperty(Atom.getId("_NET_WM_NAME"));
         return property != null ? property.toString() : "";
     }
 
@@ -188,6 +191,7 @@ public class Window extends XResource {
     public String[] getWMStateValues() {
         ArrayList<String> values = new ArrayList<>();
         Property property = getProperty(Atom.getId("_NET_WM_STATE"));
+        if (property == null) return values.toArray(new String[0]);
         
         ArrayList<Integer> atoms = property.getIntArray();
         for (int atom : atoms) {
@@ -206,8 +210,6 @@ public class Window extends XResource {
             int value = property.getInt(i);
             hints[i] = (i == 3) ? value : Integer.toUnsignedLong(value);
         }
-        
-        Log.d("Window", "Window " + id + " Motif WMHints flags " + hints[0] + " functions " + hints[1] + " decorations " + hints[2]);
         
         return hints;
     }

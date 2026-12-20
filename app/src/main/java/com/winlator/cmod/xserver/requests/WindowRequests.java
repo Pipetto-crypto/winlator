@@ -1,5 +1,7 @@
 package com.winlator.cmod.xserver.requests;
 
+import android.util.Log;
+import com.winlator.cmod.xserver.Atom;
 import static com.winlator.cmod.xserver.XClientRequestHandler.RESPONSE_CODE_SUCCESS;
 
 import com.winlator.cmod.xconnector.XInputStream;
@@ -25,6 +27,11 @@ import com.winlator.cmod.xserver.errors.XRequestError;
 import com.winlator.cmod.xserver.events.RawEvent;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 public abstract class WindowRequests {
@@ -427,6 +434,94 @@ public abstract class WindowRequests {
             for (int i = children.size()-1; i >= 0; i--) outputStream.writeInt(children.get(i).id);
         }
     }
+    
+    public static void sendEvent(Bitmask eventMask, Window destination, Event event) {
+        if (eventMask.isEmpty()) {
+            destination.originClient.sendEvent(event);
+        }
+        else destination.sendEvent(eventMask, event);
+    }
+    
+    public static boolean writeIntArrayProperty(Window targetWindow, int atomId, LinkedHashSet<Integer> atoms, XClient client) {
+        boolean handled = false;
+        
+        ByteBuffer atomData = ByteBuffer.allocate(atoms.size() * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int atom : atoms) atomData.putInt(atom);
+        Property property = targetWindow.modifyProperty(atomId, Atom.getId("ATOM"), Property.Format.INT_ARRAY, Property.Mode.REPLACE, atomData.array());
+        if (property != null) {
+            handled = true;
+            client.xServer.windowManager.triggerOnModifyWindowProperty(targetWindow, property);
+        }   
+        
+        return handled;
+    }
+    
+    public static boolean handleWMState(Window targetWindow, ByteBuffer data, XClient client) {
+        boolean handled = false;
+        
+        ArrayList<Integer> stateAtoms = new ArrayList<Integer>();
+        int atomId = Atom.getId("_NET_WM_STATE");
+        
+        int action = data.getInt(12);
+        
+        int firstState = data.getInt(16);
+        String firstStateAtom = Atom.getName(firstState);
+        if (firstStateAtom != null) stateAtoms.add(firstState);
+                
+        int secondState = data.getInt(20);
+        String secondStateAtom = Atom.getName(secondState);
+        if (secondStateAtom != null) stateAtoms.add(secondState);
+                
+        LinkedHashSet<Integer> activeAtoms = new LinkedHashSet<>();
+        Property property = targetWindow.getProperty(atomId);
+        if (property != null) activeAtoms.addAll(property.getIntArray());
+        
+        switch (action) {
+            case 0: {
+                if (activeAtoms.removeAll(stateAtoms))
+                    handled = writeIntArrayProperty(targetWindow, atomId, activeAtoms, client);
+                    
+                break;
+            }
+            case 1: {
+                if (activeAtoms.addAll(stateAtoms))
+                    handled = writeIntArrayProperty(targetWindow, atomId, activeAtoms, client);
+                    
+                break;     
+            }
+            case 2: {
+                LinkedHashSet<Integer> temp = new LinkedHashSet<>(activeAtoms);
+                for (int atom : stateAtoms) {
+                    if (!activeAtoms.remove(atom)) {
+                        activeAtoms.add(atom);
+                    } 
+                } 
+                
+                if (!temp.equals(activeAtoms))
+                    handled = writeIntArrayProperty(targetWindow, atomId, activeAtoms, client);
+                
+                break;   
+            }
+            default: {
+                Log.d("WindowRequests", "Unhandled WMState action " + action);
+                break;
+            }
+        }    
+        
+        return handled;
+    }
+    
+    public static boolean handleXClientEvent(Window targetWindow, ByteBuffer data, XClient client) {
+        boolean handled = false;
+        
+        int messageType = data.getInt(8);
+        String messageAtom = Atom.getName(messageType);
+            
+        if (messageAtom != null && messageAtom.equals("_NET_WM_STATE"))
+            handled = handleWMState(targetWindow, data, client);
+            
+        return handled;    
+    }
 
     public static void sendEvent(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         int windowId = inputStream.readInt();
@@ -443,12 +538,26 @@ public abstract class WindowRequests {
 
         byte[] data = new byte[32];
         inputStream.read(data);
+        
         Event event = new RawEvent(data);
-
-        if (eventMask.isEmpty()) {
-            destination.originClient.sendEvent(event);
+        
+        if (destination == client.xServer.windowManager.rootWindow && ((event.getType() & 0x7F) == 33)) {
+            ByteBuffer content = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+            
+            int targetId = content.getInt(4);
+            Window targetWindow = client.xServer.windowManager.getWindow(targetId);
+            if (targetWindow == null) {
+                sendEvent(eventMask, destination, event);
+                return;
+            }
+            
+            if (!handleXClientEvent(targetWindow, content, client)) {
+                sendEvent(eventMask, destination, event);
+                return;
+            }
         }
-        else destination.sendEvent(eventMask, event);
+        
+        sendEvent(eventMask, destination, event);
     }
 
     public static void getScreenSaver(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
