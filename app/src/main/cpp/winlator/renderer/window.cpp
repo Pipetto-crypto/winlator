@@ -226,6 +226,11 @@ void WindowManager::destroyWindowHierarchy(const std::shared_ptr<Window>& window
             parent->surface = nullptr;
     }
     
+    if (window->redirectingWindow) {
+        window->redirectingWindow = nullptr;
+        redirectedWindows.erase(std::remove(redirectedWindows.begin(), redirectedWindows.end(), window.get()), redirectedWindows.end());
+    }    
+    
     this->windows.erase(window->id);
     destroyedWindows.push_back(window);
 }

@@ -80,7 +80,9 @@ struct Window : std::enable_shared_from_this<Window> {
     std::shared_ptr<ASurfaceControl> control;
     
     std::unordered_map<int, std::unique_ptr<struct Drawable>> directContents;
-    Drawable *externalContent;
+    Drawable *externalContent = nullptr;
+    
+    Window *redirectingWindow = nullptr;
         
     bool hasExternalContents() {
         return externalContent != nullptr;
@@ -165,13 +167,11 @@ struct Window : std::enable_shared_from_this<Window> {
     }
     
     bool isFullScreen() {
-        return (std::find(states.begin(), states.end(), "_NET_WM_STATE_FULLSCREEN") != states.end()) ||
-               (isSurface() && std::find(parent->states.begin(), parent->states.end(), "_NET_WM_STATE_FULLSCREEN") != parent->states.end());
+        return (std::find(states.begin(), states.end(), "_NET_WM_STATE_FULLSCREEN") != states.end());
     }
     
     bool hasDecorations() {
-        return  ((motifWMHints.flags & MotifHints::Flags::DECORATIONS) && motifWMHints.decorations != 0) ||
-                (isSurface() && (parent->motifWMHints.flags & MotifHints::Flags::DECORATIONS) && parent->motifWMHints.decorations != 0);
+        return ((motifWMHints.flags & MotifHints::Flags::DECORATIONS) && motifWMHints.decorations != 0);
     }
 };
 
@@ -187,6 +187,8 @@ class WindowManager {
         void destroyWindowHierarchy(const std::shared_ptr<Window>&, std::vector<std::shared_ptr<Window>>&);
     
     public:
+        std::vector<Window *> redirectedWindows;
+        
         void createWindow(JNIEnv *, jobject, int);
         void mapWindow(Window *);
         void unmapWindow(Window *);

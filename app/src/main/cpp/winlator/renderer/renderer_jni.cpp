@@ -371,6 +371,15 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *e
         return;
     
     window->compositeRedirected = redirected;
+    if (!redirected) {
+        auto &redirectedWindows = xserver->windowManager->redirectedWindows;
+        for (auto it = redirectedWindows.begin(); it != redirectedWindows.end();) {
+            if ((*it)->isAncestorOf(window.get()))
+                it = redirectedWindows.erase(it);
+            else
+                it++;
+        }
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -382,6 +391,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(jint srcDrawab
     auto dstWindow = xserver->windowManager->getWindowPtr(dstDrawableId);
     if (!dstWindow)
         return;
+        
+    srcWindow->redirectingWindow = dstWindow;   
+    xserver->windowManager->redirectedWindows.push_back(srcWindow);
     
     if (!srcWindow->isAncestorOf(dstWindow)) {
         bool positionChanged = false;
