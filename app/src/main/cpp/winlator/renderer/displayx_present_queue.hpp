@@ -28,6 +28,7 @@ class PresentQueue {
         void pushInternal(std::unique_ptr<PresentRequest>, bool);
                 
         AVsyncId vsyncId = -1;
+        std::atomic<int> pendingRequests{0};
 
     public:
         void addRequest(Drawable *, DisplayXSwapchain *, uint32_t, uint64_t, int, bool);
@@ -37,7 +38,7 @@ class PresentQueue {
         std::deque<std::unique_ptr<PresentRequest>> buildWindowTree();
 
         bool empty() const {
-            return mUpdatedWindows.empty();
+            return pendingRequests.load() == 0;
         }
                 
         bool hasVsyncId() {

@@ -14,15 +14,11 @@ struct OnCompleteParams {
     int clientFd;
 };
 
-class ContextQueue;
+class DisplayX;
         
 struct OnCompleteContext {
     std::unordered_map<uint8_t, std::unique_ptr<OnCompleteParams>> requests;
-    ContextQueue *contextQueue;
-            
-    bool isEmpty() {
-        return requests.empty();
-    }
+    DisplayX *self;
 };
 
 class ContextQueue {

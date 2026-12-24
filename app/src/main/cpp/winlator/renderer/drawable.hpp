@@ -27,7 +27,6 @@ struct VulkanTexture {
     VkImage image;
     VkImageView imageView;
     VkDeviceMemory memory;
-    VkSampler sampler;
     VkImageLayout imageLayout;
     VkPipelineStageFlagBits pipelineStage;
     VkAccessFlagBits accessFlags;

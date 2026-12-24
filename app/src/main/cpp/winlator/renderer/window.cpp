@@ -49,6 +49,9 @@ WindowManager::WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowOb
 }
 
 WindowManager::~WindowManager() {
+    while (!windows.empty())
+        destroyWindow(windows.begin()->second);
+    
     this->windows.clear();
 }
 
