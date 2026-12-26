@@ -525,6 +525,15 @@
                             android:text="@string/enable_background_wakelock"
                             android:tooltipText="@string/enable_background_wakelock_tooltip" />
 
+                            <CheckBox
+                                android:id="@+id/CBEnableWakelockScreenOffOnly"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="left|center"
+                                android:layout_marginStart="32dp"
+                                android:text="@string/enable_wakelock_screen_off_only"
+                                android:visibility="gone" />
+
                         <CheckBox
                             android:id="@+id/CBHighRefreshRate"
                             android:layout_width="wrap_content"

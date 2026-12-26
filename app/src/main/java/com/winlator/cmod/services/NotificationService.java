@@ -2,6 +2,7 @@ package com.winlator.cmod.services;
 
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.app.KeyguardManager;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -26,70 +27,87 @@ import com.winlator.cmod.core.ProcessHelper;
 public class NotificationService extends Service {
     private static boolean isRunning = false;
 	private static boolean isContainerActive = false;
+	private static boolean isInBackground;
+	private static boolean isScreenLocked;
 	private BroadcastReceiver screenStateReceiver;
-    public static PowerManager.WakeLock wakeLock = null;
-	private static volatile SharedPreferences prefs;
+    private static PowerManager.WakeLock wakeLock = null;
+	private static SharedPreferences prefs;
 	private static final String PREF_USE_WAKELOCK = "enable_background_wakelock";
+	private static final String PREF_WAKELOCK_SCREEN_OFF_ONLY = "enable_wakelock_screen_off_only";
 
-    public static void acquireLock() {
-		if (!isContainerActive || wakeLock == null || prefs == null) return;
-		if (!prefs.getBoolean(PREF_USE_WAKELOCK, false)) return;
-        if (wakeLock == null || (wakeLock != null && wakeLock.isHeld())) return;
+	private static synchronized void updateWakeLock() {
+		if (wakeLock == null) return;
 
-        wakeLock.acquire();
-    }
+		boolean needsProtection = isScreenLocked
+				|| (isInBackground && !prefs.getBoolean(PREF_WAKELOCK_SCREEN_OFF_ONLY, false));
+		boolean shouldHold = isContainerActive
+				&& prefs.getBoolean(PREF_USE_WAKELOCK, false)
+				&& needsProtection;
 
-    public static void releaseLock() {
-        if (wakeLock == null || (wakeLock != null && !wakeLock.isHeld())) return;
-
-        wakeLock.release();
-    }
+		if (shouldHold && !wakeLock.isHeld()) wakeLock.acquire();
+		else if (!shouldHold && wakeLock.isHeld()) wakeLock.release();
+	}
 
     public static boolean isRunning() {
         return isRunning;
     }
-	public static void setContainerActive(boolean isActive) {
+	public static synchronized void setContainerActive(boolean isActive) {
 		isContainerActive = isActive;
+		updateWakeLock();
+	}
+
+	public static synchronized void setInBackground(boolean inBackground) {
+		isInBackground = inBackground;
+		updateWakeLock();
+	}
+
+	private static synchronized void setScreenLocked(boolean isLocked) {
+		isScreenLocked = isLocked;
+		updateWakeLock();
 	}
 
 	private HandlerThread screenReceiverThread;
-	private Handler screenReceiverHandler;
 
 	@Override
 	public void onCreate() {
 		super.onCreate();
 
 		PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
-		wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NotificationService::KeepAlive");
-		wakeLock.setReferenceCounted(false);
+		KeyguardManager keyguardManager = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
 
-		prefs = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+		synchronized (NotificationService.class) {
+			prefs = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+			wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NotificationService::KeepAlive");
+			wakeLock.setReferenceCounted(false);
+		}
 
-		// Dispatch onReceive() on a dedicated background Looper instead of the main
-		// thread, so a synchronous WakeLock Binder call to a contended system_server
-		// can never delay the broadcast past the ANR timeout. Also serializes
-		// SCREEN_OFF / USER_PRESENT handling in arrival order.
+		// Also applies any state reported before the service was created
+		setScreenLocked(!powerManager.isInteractive() || keyguardManager.isKeyguardLocked());
+
+		// Keep onReceive() off the main thread to avoid ANRs on slow WakeLock Binder calls
+		// Also serializes SCREEN_OFF / USER_PRESENT handling in arrival order.
 		screenReceiverThread = new HandlerThread("NotificationService-ScreenReceiver");
 		screenReceiverThread.start();
-		screenReceiverHandler = new Handler(screenReceiverThread.getLooper());
 
 		// Screen-lock detection.
 		screenStateReceiver = new BroadcastReceiver() {
 			@Override
 			public void onReceive(Context context, Intent intent) {
-				String action = intent.getAction();
-				if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                    acquireLock();
-				} else if (Intent.ACTION_USER_PRESENT.equals(action)) {
-					releaseLock();
+				switch (intent.getAction()) {
+					case Intent.ACTION_SCREEN_OFF -> setScreenLocked(true);
+					// USER_PRESENT is not sent if the keyguard never engaged
+					case Intent.ACTION_SCREEN_ON -> setScreenLocked(keyguardManager.isKeyguardLocked());
+					case Intent.ACTION_USER_PRESENT -> setScreenLocked(false);
 				}
 			}
 		};
 
 		IntentFilter screenFilter = new IntentFilter();
 		screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+		screenFilter.addAction(Intent.ACTION_SCREEN_ON);
 		screenFilter.addAction(Intent.ACTION_USER_PRESENT);
-		registerReceiver(screenStateReceiver, screenFilter, null, screenReceiverHandler);
+		registerReceiver(screenStateReceiver, screenFilter, null,
+				new Handler(screenReceiverThread.getLooper()));
 	}
 
 	@Override
@@ -114,23 +132,26 @@ public class NotificationService extends Service {
 
 	@Override
 	public void onTaskRemoved(Intent rootIntent) {
+		setContainerActive(false);
 		stopForeground(STOP_FOREGROUND_REMOVE);
 		stopSelf();
-        releaseLock();
-        ProcessHelper.killAllWineProcesses();
-        isRunning = false;
+		ProcessHelper.killAllWineProcesses();
+		isRunning = false;
 	}
     
     @Override
     public void onDestroy() {
-        super.onDestroy();
-        releaseLock();
-        isRunning = false;
 		if (screenStateReceiver != null) {
-			try { unregisterReceiver(screenStateReceiver); } catch (Exception ignored) {}
+			unregisterReceiver(screenStateReceiver);
 			screenStateReceiver = null;
 		}
 		if (screenReceiverThread != null) screenReceiverThread.quitSafely();
+		synchronized (NotificationService.class) {
+			if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+			wakeLock = null;
+		}
+		isRunning = false;
+		super.onDestroy();
     }
 
 	@Nullable

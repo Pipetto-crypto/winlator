@@ -313,6 +313,12 @@ public class SettingsFragment extends Fragment {
 
         final CheckBox cbEnableBackgroundWakelock = view.findViewById(R.id.CBEnableBackgroundWakelock);
         cbEnableBackgroundWakelock.setChecked(preferences.getBoolean("enable_background_wakelock", false));
+
+        final CheckBox cbEnableWakelockScreenOffOnly = view.findViewById(R.id.CBEnableWakelockScreenOffOnly);
+        cbEnableWakelockScreenOffOnly.setChecked(preferences.getBoolean("enable_wakelock_screen_off_only", false));
+        cbEnableWakelockScreenOffOnly.setVisibility(cbEnableBackgroundWakelock.isChecked() ? View.VISIBLE : View.GONE);
+        cbEnableBackgroundWakelock.setOnCheckedChangeListener((buttonView, isChecked) ->
+                cbEnableWakelockScreenOffOnly.setVisibility(isChecked ? View.VISIBLE : View.GONE));
         
         final CheckBox cbHighRefreshRate = view.findViewById(R.id.CBHighRefreshRate);
         cbHighRefreshRate.setChecked(preferences.getBoolean("high_refresh_rate_mode", false));
@@ -343,6 +349,7 @@ public class SettingsFragment extends Fragment {
             editor.putBoolean("share_android_clipboard", cbShareClipboard.isChecked());
             editor.putBoolean("pause_resume_wine", cbPauseWine.isChecked());
             editor.putBoolean("enable_background_wakelock", cbEnableBackgroundWakelock.isChecked());
+            editor.putBoolean("enable_wakelock_screen_off_only", cbEnableWakelockScreenOffOnly.isChecked());
             editor.putBoolean("high_refresh_rate_mode", cbHighRefreshRate.isChecked());
 
             editor.putString("downloadable_contents_url", etDownloadableContentsURL.getText().toString());

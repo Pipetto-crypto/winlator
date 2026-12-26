@@ -913,16 +913,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 xServerView.onDestroy();
                 
                 preloaderDialog.closeOnUiThread();
-                
-                if (NotificationService.isRunning()) {
-                    NotificationService.releaseLock();
-                    stopService(notificationService);
-                }
+
+                NotificationService.setContainerActive(false);
+                if (NotificationService.isRunning()) stopService(notificationService);
                 
                 AppUtils.restartApplication(getApplicationContext());
             }
         }, 1000);
-        NotificationService.setContainerActive(false);
     }
 
     @Override
@@ -932,8 +929,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        NotificationService.setInBackground(false);
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        // Not called when entering PiP with the screen on
+        NotificationService.setInBackground(true);
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
     }
