@@ -23,13 +23,13 @@ void SwapchainManager::createSwapchain(uint8_t id, std::shared_ptr<Window> windo
     for (uint32_t j = 0; j < imageCount; j++) {
         auto drawable = std::make_unique<Drawable>();
         drawable->id = window->id;
-        drawable->width = window->width;
-        drawable->height = window->height;
         
         AHardwareBuffer_recvHandleFromUnixSocket(fd, &drawable->ahb);
         AHardwareBuffer_Desc outDesc{};
         AHardwareBuffer_describe(drawable->ahb, &outDesc);
         
+        drawable->width = outDesc.width;
+        drawable->height = outDesc.height;
         drawable->stride = outDesc.stride;
         drawable->format = outDesc.format;
         drawable->isDirectContent = false;
