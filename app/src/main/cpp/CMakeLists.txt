@@ -8,7 +8,7 @@ set(GLSLC "${CMAKE_ANDROID_NDK}/shader-tools/linux-x86_64/glslc")
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(adrenotools)
 
-set(SHADERS color_swap crt hdr vivid anime filmic gameclarity)
+set(SHADERS color_swap crt hdr vivid anime filmic gameclarity fsr1_rcas)
 set(SHADER_DIR ${CMAKE_SOURCE_DIR}/winlator/renderer/effectcomposer/shaders)
 
 foreach(SHADER ${SHADERS})
@@ -61,6 +61,7 @@ add_library(winlator SHARED
         winlator/renderer/effectcomposer/effects/anime_effect.cpp
         winlator/renderer/effectcomposer/effects/filmic_effect.cpp
         winlator/renderer/effectcomposer/effects/gameclarity_effect.cpp
+        winlator/renderer/effectcomposer/effects/fsr1_effect.cpp
 )
 
 target_compile_options(winlator PRIVATE -Wall -Wextra)

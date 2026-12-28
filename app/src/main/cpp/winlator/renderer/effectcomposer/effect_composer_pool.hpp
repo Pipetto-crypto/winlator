@@ -11,7 +11,12 @@ struct DescriptorPool {
     VkDescriptorPool handle;
     uint32_t maxSize;
     uint32_t size = 0;
+    std::vector<VkDescriptorType> types;
     std::unordered_map<VkDescriptorSet, std::vector<VkImage>> imageBinds;
+    
+    bool hasTypes(std::vector<VkDescriptorType>& types) {
+        return std::all_of(types.begin(), types.end(), [&](const auto& x) { return std::find(this->types.begin(), this->types.end(), x) != this->types.end(); });
+    }
             
     bool isFull() {
         return size >= maxSize;
@@ -55,8 +60,8 @@ class DescriptorPoolBuffer {
         std::unordered_map<VkDescriptorSet, DescriptorPool *> bindedSets;
             
     public:
-        void addNew(VkDevice); 
-        DescriptorPool *findFreePool(VkDevice); 
+        void addNew(VkDevice, std::vector<VkDescriptorType>&); 
+        DescriptorPool *findFreePool(VkDevice, std::vector<VkDescriptorType>); 
         DescriptorPool *getPoolForSet(VkDescriptorSet); 
         void addDescriptorBinding(VkDescriptorSet, DescriptorPool *);
         void removeDescriptorBinding(VkDescriptorSet); 

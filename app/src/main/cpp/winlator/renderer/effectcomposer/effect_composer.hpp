@@ -4,6 +4,7 @@
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
+#include <optional>
 #include <memory>
 
 #include <android/log.h>
@@ -28,27 +29,29 @@ class EffectComposer {
         VkQueue queue;
         VkCommandPool commandPool;
         VulkanTable dispatchTable;
-        DescriptorPoolBuffer poolsBuffer;
         
         bool initialized = false;
         
         std::vector<std::unique_ptr<Effect>> effects;
+        
         bool isAnyEffectEnabled();
         bool isSuitableForColorSwap(Drawable *);
         
+        std::vector<char *> parseScreenConfig(const char *);
         void initializeEffects(std::vector<char *>&);
-        std::vector<char *> parseScreenEffects(const char *);
+        void initializeFilters(std::vector<char *>&);
         
         VkResult createInstance();
         VkResult pickPhysicalDevice();
         VkResult createDevice();
         
-        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, int, VkImageUsageFlags);
-        void destroyVulkanTexture(std::unique_ptr<VulkanTexture>, bool);
-        
   public:      
         VkDevice device;
-        VkDescriptorSetLayout descriptorSetLayout;
+        std::array<VkDescriptorSetLayout, 2> descriptorLayouts;
+        DescriptorPoolBuffer poolsBuffer;
+        
+        std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, int, VkImageUsageFlags);
+        void destroyVulkanTexture(std::unique_ptr<VulkanTexture>, bool);
         
         std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int);
         std::unique_ptr<ComposerTexture> createComposerTexture(AHardwareBuffer *, int, int, EGLRenderer *);

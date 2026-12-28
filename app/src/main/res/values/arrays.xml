@@ -15,7 +15,11 @@
         <item>GameClarity</item>
         <item>HDR</item>
         <item>Vivid</item>
-    </string-array>    
+    </string-array>
+    <string-array name="screen_filters">
+        <item>None</item>
+        <item>FSR</item>
+    </string-array>     
     <string-array name="screen_size_entries">
         <item>Custom</item>
         <item>640x360 (16:9)</item>

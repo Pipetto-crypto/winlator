@@ -1,35 +1,41 @@
 #include "effect_composer_pool.hpp"
 
-void DescriptorPoolBuffer::addNew(VkDevice device) {
+void DescriptorPoolBuffer::addNew(VkDevice device, std::vector<VkDescriptorType>& types) {
     auto descriptorPool = std::make_shared<DescriptorPool>();
     descriptorPool->maxSize = 1024;
-                
-    VkDescriptorPoolSize descSizes[2];
-    descSizes[0].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    descSizes[0].descriptorCount = descriptorPool->maxSize;
-    descSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    descSizes[1].descriptorCount = descriptorPool->maxSize;
+    descriptorPool->types = types;
+    
+    std::vector<VkDescriptorPoolSize> descSizes;
+    for (auto& type : types) {
+        VkDescriptorPoolSize descSize{};
+        descSize.type = type;
+        descSize.descriptorCount = descriptorPool->maxSize / types.size();
+        descSizes.push_back(descSize);
+    }
                 
     VkDescriptorPoolCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     createInfo.pNext = nullptr;
     createInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     createInfo.maxSets = descriptorPool->maxSize;
-    createInfo.poolSizeCount = 2;
-    createInfo.pPoolSizes = descSizes;
+    createInfo.poolSizeCount = static_cast<uint32_t>(descSizes.size());
+    createInfo.pPoolSizes = descSizes.data();
                 
     vkCreateDescriptorPool(device, &createInfo, nullptr, &descriptorPool->handle);
                 
     pools.push_back(descriptorPool);
  }
  
-DescriptorPool* DescriptorPoolBuffer::findFreePool(VkDevice device) {
+DescriptorPool* DescriptorPoolBuffer::findFreePool(VkDevice device, std::vector<VkDescriptorType> types) {
     for (const auto& pool : pools) {
+        if (!pool->hasTypes(types))
+            continue;
+            
         if (!pool->isFull()) 
             return pool.get();
     }
                
-    addNew(device);
+    addNew(device, types);
     return pools.back().get();
 }
 

@@ -10,6 +10,7 @@
 #include "gameclarity_effect.hpp"
 #include "filmic_effect.hpp"
 #include "vivid_effect.hpp"
+#include "fsr1_effect.hpp"
 
 #define LOG_TAG "EffectComposer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
@@ -212,7 +213,14 @@ VkResult EffectComposer::createDevice() {
         .pBindings = bindings
     }; 
     
-    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorSetLayout);
+    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorLayouts[0]);
+    if (result != VK_SUCCESS) {
+        printf("Failed to create descriptor set layout, result %d", result);
+        return result;
+    }
+    
+    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorLayouts[1]);
     if (result != VK_SUCCESS) {
         printf("Failed to create descriptor set layout, result %d", result);
         return result;
@@ -410,13 +418,13 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     }
     
     for (size_t i = 0; i < texture->stagingSets.size(); i++) {
-        auto descriptorPool = poolsBuffer.findFreePool(device);
+        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
         descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
         descriptorSetAllocateInfo.descriptorSetCount = 1;
-        descriptorSetAllocateInfo.pSetLayouts = &descriptorSetLayout;
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayouts[0];
 
         result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->stagingSets[i]);
         if (result != VK_SUCCESS) {
@@ -429,13 +437,13 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     }
     
     for (size_t i = 0; i < texture->outputSets.size(); i++) {
-        auto descriptorPool = poolsBuffer.findFreePool(device);
+        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
         descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
         descriptorSetAllocateInfo.descriptorSetCount = 1;
-        descriptorSetAllocateInfo.pSetLayouts = &descriptorSetLayout;
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayouts[0];
 
         result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->outputSets[i]);
         if (result != VK_SUCCESS) {
@@ -575,10 +583,10 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
 }
 
 void EffectComposer::destroyComposerTexture(std::unique_ptr<ComposerTexture> composerTexture) {
-    composerTexture->ring.waitPending(device);
-    
     if (!composerTexture) 
         return;
+    
+    composerTexture->ring.waitPending(device);
     
     for (size_t i = 0; i < composerTexture->outputSets.size(); i++) {
         auto descriptorSet = composerTexture->outputSets[i];
@@ -713,6 +721,8 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
             dstTexture->transition(commandBuffer, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
     
             effect->apply(commandBuffer, srcTexture, dstTexture, descriptorSet);
+            
+            srcTexture = dstTexture;
             break;
         }
         
@@ -726,7 +736,7 @@ std::pair<VulkanTexture *, int> EffectComposer::apply(Drawable *drawable, int sy
             
         srcTexture = dstTexture;
     }
-    
+
     vkEndCommandBuffer(commandBuffer);
     
     if (syncFd > -1) {
@@ -873,6 +883,18 @@ std::pair<GLTexture *, int> EffectComposer::apply(Drawable *drawable, EGLRendere
     return {glTexture.get(), outFd};
 }
 
+std::vector<char *> EffectComposer::parseScreenConfig(const char *conf) {
+    std::vector<char *> config;
+    
+    char *p = strtok((char *)conf, ";");
+    while (p != nullptr) {
+        config.push_back(p);
+        p = strtok(nullptr, ";");
+    }
+    
+    return config;
+}
+
 void EffectComposer::initializeEffects(std::vector<char *>& effects) {
     VkResult result;
     
@@ -928,16 +950,18 @@ void EffectComposer::initializeEffects(std::vector<char *>& effects) {
     }
 }
 
-std::vector<char *> EffectComposer::parseScreenEffects(const char *effectsList) {
-    std::vector<char *> effects;
+void EffectComposer::initializeFilters(std::vector<char *>& filters) {
+    VkResult result;
     
-    char *p = strtok((char *)effectsList, ";");
-    while (p != nullptr) {
-        effects.push_back(p);
-        p = strtok(nullptr, ";");
+    if (!strcmp(filters[0], "fsr")) {
+        auto fsr1Effect = std::make_unique<FSR1Effect>(this);
+        result = fsr1Effect->create();
+        if (result == VK_SUCCESS) {
+            printf("Adding FSR upscaler to pipeline");
+            fsr1Effect->setSharpness(atoi(filters[1]));
+            this->effects.push_back(std::move(fsr1Effect));
+        }
     }
-    
-    return effects;
 }
 
 void EffectComposer::reloadEffects(JNIEnv *env) {
@@ -952,11 +976,20 @@ void EffectComposer::reloadEffects(JNIEnv *env) {
     jstring effectsObj = static_cast<jstring>(env->CallObjectMethod(xserver->screenConfigObj, xserver->jniTable->getValue, key));
     const char *effects = env->GetStringUTFChars(effectsObj, 0);
     
-    std::vector<char *> effectsList = parseScreenEffects(effects);
+    std::vector<char *> effectsList = parseScreenConfig(effects);
     initializeEffects(effectsList);
-    
     env->ReleaseStringUTFChars(effectsObj, effects);
     env->DeleteLocalRef(effectsObj);
+    
+    key = env->NewStringUTF("filter");
+    jstring filtersObj = static_cast<jstring>(env->CallObjectMethod(xserver->screenConfigObj, xserver->jniTable->getValue, key));
+    const char *filters = env->GetStringUTFChars(filtersObj, 0);
+    
+    std::vector<char *> filtersList = parseScreenConfig(filters);
+    initializeFilters(filtersList);
+    env->ReleaseStringUTFChars(filtersObj, filters);
+    env->DeleteLocalRef(filtersObj);
+    
     env->DeleteLocalRef(key);    
 }
 
@@ -996,11 +1029,20 @@ EffectComposer::EffectComposer(XServer *xserver, JNIEnv *env) {
     jstring effectsObj = static_cast<jstring>(env->CallObjectMethod(xserver->screenConfigObj, xserver->jniTable->getValue, key));
     const char *effects = env->GetStringUTFChars(effectsObj, 0);
     
-    std::vector<char *> effectsList = parseScreenEffects(effects);
+    std::vector<char *> effectsList = parseScreenConfig(effects);
     initializeEffects(effectsList);
-    
     env->ReleaseStringUTFChars(effectsObj, effects);
     env->DeleteLocalRef(effectsObj);
+    
+    key = env->NewStringUTF("filter");
+    jstring filtersObj = static_cast<jstring>(env->CallObjectMethod(xserver->screenConfigObj, xserver->jniTable->getValue, key));
+    const char *filters = env->GetStringUTFChars(filtersObj, 0);
+    
+    std::vector<char *> filtersList = parseScreenConfig(filters);
+    initializeFilters(filtersList);
+    env->ReleaseStringUTFChars(filtersObj, filters);
+    env->DeleteLocalRef(filtersObj);
+    
     env->DeleteLocalRef(key);
     
     initialized = true;
@@ -1010,7 +1052,6 @@ EffectComposer::~EffectComposer() {
     vkDeviceWaitIdle(device);
     
     effects.clear();
-    
     poolsBuffer.clear(device);
     
     vkDestroyCommandPool(device, commandPool, nullptr);
