@@ -214,7 +214,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     
     public boolean performanceMode;
     public boolean presentRR;
-    
+
     public int textureFilter;
      
     @Override
@@ -275,7 +275,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         AppUtils.keepScreenOn(this);
 
         setContentView(R.layout.xserver_display_activity);
-        
+        NotificationService.setContainerActive(true);
+
         preloaderDialog = new PreloaderDialog(this);
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
         
@@ -797,10 +798,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
     public void onResume() {
         super.onResume();
-        
-        if (NotificationService.isRunning())  
-            NotificationService.releaseLock();
-            
         boolean gyroEnabled = preferences.getBoolean("gyro_enabled", true);
 
         if (gyroEnabled) {
@@ -810,25 +807,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (!isInPictureInPictureMode()) {
             if (isSuspendEnabled)
-                ProcessHelper.resumeAllWineProcesses();
-         
+                new Thread(ProcessHelper::resumeAllWineProcesses, "WineProcessResumer").start();
+
             if (environment != null)
-                environment.onResume();    
-         
-            if (!isInPictureInPictureMode())
-                xServerView.onResume();
+                environment.onResume();
+
+            xServerView.onResume();
         }
         
         startTime = System.currentTimeMillis();
-        handler.postDelayed(savePlaytimeRunnable, SAVE_INTERVAL_MS);        
+        handler.postDelayed(savePlaytimeRunnable, SAVE_INTERVAL_MS);
     }
 
     @Override
     public void onPause() {
         super.onPause();
-        
-        if (NotificationService.isRunning())
-            NotificationService.acquireLock();
             
         boolean gyroEnabled = preferences.getBoolean("gyro_enabled", true);
 
@@ -839,18 +832,24 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // Check if we are entering Picture-in-Picture mode
         if (!isInPictureInPictureMode()) {
-            xServerView.onPause();    
-            
+            xServerView.onPause();
+
             // Only pause environment and xServerView if not in PiP mode
             if (environment != null) {
                 environment.onPause();
             }
-            
-            if (isSuspendEnabled)
-                ProcessHelper.pauseAllWineProcesses();
+
+            if (isSuspendEnabled) {
+                // Priority: save data first, then suspend
+                new Thread(() -> {
+                    savePlaytimeData();
+                    ProcessHelper.pauseAllWineProcesses();
+                }, "WineProcessPauser").start();
+            } else {
+                new Thread(this::savePlaytimeData, "SavePlayTime").start();
+            }
         }
 
-        savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
     }
 
@@ -915,11 +914,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 xServerView.onDestroy();
                 
                 preloaderDialog.closeOnUiThread();
-                
-                if (NotificationService.isRunning()) {
-                    NotificationService.releaseLock();
-                    stopService(notificationService);
-                }
+
+                NotificationService.setContainerActive(false);
+                if (NotificationService.isRunning()) stopService(notificationService);
                 
                 AppUtils.restartApplication(getApplicationContext());
             }
@@ -928,12 +925,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        NotificationService.setContainerActive(false);
         super.onDestroy();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        NotificationService.setInBackground(false);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        // Not called when entering PiP with the screen on
+        NotificationService.setInBackground(true);
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
     }
@@ -1229,7 +1235,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                         UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.XSERVER_PATH)
                 )
         );
-        
+
         AudioConfigDialog.setEnvVars(this, audioConfig, envVars);
 
         // Audio driver logic
@@ -1407,7 +1413,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         final ContentDialog dialog = new ContentDialog(this, R.layout.screen_config_dialog);
         dialog.setTitle(R.string.screen);
         dialog.setIcon(R.drawable.icon_screen_effect);
-        
+
         dialog.getWindow().setBackgroundDrawableResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
         int textColor = ContextCompat.getColor(this, isDarkMode ? R.color.white : R.color.black);
         ViewGroup dialogViewGroup = (ViewGroup) dialog.getWindow().getDecorView().findViewById(android.R.id.content);
@@ -1415,7 +1421,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         
         final Spinner sEffects = dialog.findViewById(R.id.SEffects);
         sEffects.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
-        
+
         String[] effects = getResources().getStringArray(R.array.screen_effects);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, effects);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -1426,15 +1432,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         
         final Spinner sFilters = dialog.findViewById(R.id.SFilters);
         sFilters.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
-        
+
         String[] filters = getResources().getStringArray(R.array.screen_filters);
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, filters);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sFilters.setAdapter(adapter);
-        
+
         String[] filter = screenConfig.get("filter").split(";");
         AppUtils.setSpinnerSelectionFromIdentifier(sFilters, filter[0]);
-        
+
         final SeekBar sbSharpness = dialog.findViewById(R.id.SBSharpness);
         final TextView tvSharpness = dialog.findViewById(R.id.TVSharpness);
         sbSharpness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1442,7 +1448,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (!fromUser)
                     return;
-                    
+
                 tvSharpness.setText(String.valueOf(progress));
             }
 
@@ -1452,11 +1458,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
-        
+
         int progress = Integer.parseInt(filter[1]);
         sbSharpness.setProgress(progress);
         tvSharpness.setText(String.valueOf(progress));
-        
+
         dialog.setOnConfirmCallback(() -> {
             screenConfig.put("effect", StringUtils.parseIdentifier(sEffects.getSelectedItem().toString()));
             screenConfig.put("filter", StringUtils.parseIdentifier(sFilters.getSelectedItem().toString()) + ";" + tvSharpness.getText());
