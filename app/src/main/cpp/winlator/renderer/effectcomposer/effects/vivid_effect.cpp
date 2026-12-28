@@ -47,7 +47,7 @@ VkResult VividEffect::create() {
         .pNext = nullptr,
         .flags = 0,
         .setLayoutCount = 1,
-        .pSetLayouts = &effectComposer->descriptorSetLayout,
+        .pSetLayouts = &effectComposer->descriptorLayouts[0],
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &pushConstants
     };

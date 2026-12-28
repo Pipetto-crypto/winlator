@@ -35,6 +35,10 @@ public abstract class Event {
     public Event(int code) {
         this.code = (byte)code;
     }
+    
+    public byte getType() {
+        return this.code;
+    }
 
     public abstract void send(short sequenceNumber, XOutputStream outputStream) throws IOException;
 }

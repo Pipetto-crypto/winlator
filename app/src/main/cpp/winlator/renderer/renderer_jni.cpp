@@ -371,6 +371,15 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *e
         return;
     
     window->compositeRedirected = redirected;
+    if (!redirected) {
+        auto &redirectedWindows = xserver->windowManager->redirectedWindows;
+        for (auto it = redirectedWindows.begin(); it != redirectedWindows.end();) {
+            if ((*it)->isAncestorOf(window.get()))
+                it = redirectedWindows.erase(it);
+            else
+                it++;
+        }
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -382,6 +391,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeCompositeRedirect(jint srcDrawab
     auto dstWindow = xserver->windowManager->getWindowPtr(dstDrawableId);
     if (!dstWindow)
         return;
+        
+    srcWindow->redirectingWindow = dstWindow;   
+    xserver->windowManager->redirectedWindows.push_back(srcWindow);
     
     if (!srcWindow->isAncestorOf(dstWindow)) {
         bool positionChanged = false;
@@ -434,4 +446,46 @@ Java_com_winlator_cmod_widget_XServerView_nativeReloadEffects(JNIEnv *env, jclas
         xserver->displayX->refreshScreen();
     else 
         xserver->renderer->requestRenderer();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_nativeSetWMState(JNIEnv *env, jclass obj, jint id, jobjectArray states) {
+    auto window = xserver->windowManager->getWindow(id);
+    if (!window)
+        return;
+    
+    window->states.clear();
+    
+    jsize size = env->GetArrayLength(states);
+    window->states.reserve(size);
+    
+    for (jsize i = 0; i < size; i++) {
+        jstring item = static_cast<jstring>(env->GetObjectArrayElement(states, i));
+        if (!item)
+            continue;
+            
+        const char* chars = env->GetStringUTFChars(item, nullptr);
+        if (chars) {
+            window->states.emplace_back(chars);
+            env->ReleaseStringUTFChars(item, chars);
+        }
+        
+        env->DeleteLocalRef(item);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_widget_XServerView_nativeSetMotifWMHints(JNIEnv *env, jclass obj, jint id, jlongArray hints) {
+    auto window = xserver->windowManager->getWindow(id);
+    if (!window || !hints)
+        return;
+
+    jlong values[5];
+    env->GetLongArrayRegion(hints, 0, 5, values);
+
+    window->motifWMHints.flags = static_cast<uint32_t>(values[0]);
+    window->motifWMHints.functions = static_cast<uint32_t>(values[1]);
+    window->motifWMHints.decorations = static_cast<uint32_t>(values[2]);
+    window->motifWMHints.inputMode = static_cast<int32_t>(values[3]);
+    window->motifWMHints.status = static_cast<uint32_t>(values[4]);
 }

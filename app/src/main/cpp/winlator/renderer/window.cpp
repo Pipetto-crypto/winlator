@@ -15,6 +15,7 @@ WindowManager::WindowManager(XServer *xserver, JNIEnv *env, jobject rootWindowOb
     rootWindow->x = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetX);
     rootWindow->y = env->CallShortMethod(rootWindowObj, xserver->jniTable->windowGetY);
     rootWindow->z_order = INT32_MIN;
+    rootWindow->motifWMHints = {};
     rootWindow->className = "";
     
     jobject drawableObj = env->CallObjectMethod(rootWindowObj, xserver->jniTable->windowGetContent);
@@ -63,6 +64,7 @@ void WindowManager::createWindow(JNIEnv *env, jobject windowObj, jint parentId) 
     window->x = env->CallShortMethod(windowObj, xserver->jniTable->windowGetX);
     window->y = env->CallShortMethod(windowObj, xserver->jniTable->windowGetY);
     window->z_order = 100;
+    window->motifWMHints = {};
     window->className = "";
     
     bool isInputOutput = env->CallBooleanMethod(windowObj, xserver->jniTable->windowIsInputOutput);
@@ -223,6 +225,11 @@ void WindowManager::destroyWindowHierarchy(const std::shared_ptr<Window>& window
         if (window->isSurface() && parent->surface == window)
             parent->surface = nullptr;
     }
+    
+    if (window->redirectingWindow) {
+        window->redirectingWindow = nullptr;
+        redirectedWindows.erase(std::remove(redirectedWindows.begin(), redirectedWindows.end(), window.get()), redirectedWindows.end());
+    }    
     
     this->windows.erase(window->id);
     destroyedWindows.push_back(window);

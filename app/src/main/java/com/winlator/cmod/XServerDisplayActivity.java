@@ -3,6 +3,7 @@ package com.winlator.cmod;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.widget.SeekBar;
 import com.winlator.cmod.contentdialog.AudioConfigDialog;
 import com.winlator.cmod.contentdialog.DisplayXConfigDialog;
 import com.winlator.cmod.contentdialog.EGLConfigDialog;
@@ -1412,17 +1413,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         final ContentDialog dialog = new ContentDialog(this, R.layout.screen_config_dialog);
         dialog.setTitle(R.string.screen);
         dialog.setIcon(R.drawable.icon_screen_effect);
-        
-        final Spinner sEffects = dialog.findViewById(R.id.SEffects);
-        final TextView tvEffects = dialog.findViewById(R.id.TVEffects);
-        
+
         dialog.getWindow().setBackgroundDrawableResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
-        sEffects.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
-        
         int textColor = ContextCompat.getColor(this, isDarkMode ? R.color.white : R.color.black);
         ViewGroup dialogViewGroup = (ViewGroup) dialog.getWindow().getDecorView().findViewById(android.R.id.content);
         setTextColorForDialog(dialogViewGroup, textColor);
         
+        final Spinner sEffects = dialog.findViewById(R.id.SEffects);
+        sEffects.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+
         String[] effects = getResources().getStringArray(R.array.screen_effects);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, effects);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -1431,8 +1430,42 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         String effect = screenConfig.get("effect");
         AppUtils.setSpinnerSelectionFromIdentifier(sEffects, effect);
         
+        final Spinner sFilters = dialog.findViewById(R.id.SFilters);
+        sFilters.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
+
+        String[] filters = getResources().getStringArray(R.array.screen_filters);
+        adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, filters);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sFilters.setAdapter(adapter);
+
+        String[] filter = screenConfig.get("filter").split(";");
+        AppUtils.setSpinnerSelectionFromIdentifier(sFilters, filter[0]);
+
+        final SeekBar sbSharpness = dialog.findViewById(R.id.SBSharpness);
+        final TextView tvSharpness = dialog.findViewById(R.id.TVSharpness);
+        sbSharpness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser)
+                    return;
+
+                tvSharpness.setText(String.valueOf(progress));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        int progress = Integer.parseInt(filter[1]);
+        sbSharpness.setProgress(progress);
+        tvSharpness.setText(String.valueOf(progress));
+
         dialog.setOnConfirmCallback(() -> {
             screenConfig.put("effect", StringUtils.parseIdentifier(sEffects.getSelectedItem().toString()));
+            screenConfig.put("filter", StringUtils.parseIdentifier(sFilters.getSelectedItem().toString()) + ";" + tvSharpness.getText());
             if (shortcut != null) {
                 shortcut.putExtra("screenConfig", screenConfig.toString());
                 shortcut.saveData();

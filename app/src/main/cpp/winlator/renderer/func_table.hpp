@@ -15,6 +15,8 @@ using PFNASURFACETRANSACTIONSETBUFFER = void (*)(ASurfaceTransaction*, ASurfaceC
 using PFNASURFACETRANSACTIONSETGEOMETRY = void (*)(ASurfaceTransaction*, ASurfaceControl*, const ARect&, const ARect&, int32_t);
 using PFNASURFACETRANSACTIONSETZORDER = void (*)(ASurfaceTransaction*, ASurfaceControl*, int32_t);
 using PFNASURFACETRANSACTIONSETVISIBILITY = void (*)(ASurfaceTransaction*, ASurfaceControl*, enum ASurfaceTransactionVisibility);
+using PFNASURFACETRANSACTIONSETCROP = void (*)(ASurfaceTransaction*, ASurfaceControl*, const ARect&);
+using PFNASURFACETRANSACTIONSETSCALE = void (*)(ASurfaceTransaction*, ASurfaceControl*, float, float);
 using PFNASURFACETRANSACTIONSETBUFFERTRANSPARENCY = void (*)(ASurfaceTransaction*, ASurfaceControl*, enum ASurfaceTransactionTransparency);
 using PFNASURFACETRANSACTIONSETBUFFERALPHA = void (*)(ASurfaceTransaction*, ASurfaceControl*, float);
 using PFNASURFACETRANSACTIONSETBUFFERDATASPACE = void (*)(ASurfaceTransaction*, ASurfaceControl*, enum ADataSpace data_space);
@@ -50,6 +52,8 @@ struct FuncTable {
     PFNASURFACETRANSACTIONSETGEOMETRY pfnASurfaceTransactionSetGeometry;
     PFNASURFACETRANSACTIONSETZORDER pfnASurfaceTransactionSetZOrder;
     PFNASURFACETRANSACTIONSETVISIBILITY pfnASurfaceTransactionSetVisibility;
+    PFNASURFACETRANSACTIONSETCROP pfnASurfaceTransactionSetCrop;
+    PFNASURFACETRANSACTIONSETSCALE pfnASurfaceTransactionSetScale;
     PFNASURFACETRANSACTIONSETBUFFERALPHA pfnASurfaceTransactionSetBufferAlpha;
     PFNASURFACETRANSACTIONSETBUFFERDATASPACE pfnASurfaceTransactionSetBufferDataSpace;
     PFNASURFACETRANSACTIONSETHDRMETADATA_SMPTE2086 pfnASurfaceTransactionSetHdrMetadataSmpte2086;
@@ -90,6 +94,8 @@ struct FuncTable {
         pfnASurfaceTransactionSetZOrder = reinterpret_cast<PFNASURFACETRANSACTIONSETZORDER>(dlsym(handle,"ASurfaceTransaction_setZOrder"));
         pfnASurfaceTransactionSetVisibility = reinterpret_cast<PFNASURFACETRANSACTIONSETVISIBILITY>(dlsym(handle,"ASurfaceTransaction_setVisibility"));
         pfnASurfaceTransactionReparent = reinterpret_cast<PFNASURFACETRANSACTIONREPARENT>(dlsym(handle,"ASurfaceTransaction_reparent"));
+        pfnASurfaceTransactionSetCrop = reinterpret_cast<PFNASURFACETRANSACTIONSETCROP>(dlsym(handle, "ASurfaceTransaction_setCrop"));
+        pfnASurfaceTransactionSetScale = reinterpret_cast<PFNASURFACETRANSACTIONSETSCALE>(dlsym(handle, "ASurfaceTransaction_setScale"));
         pfnASurfaceTransactionSetOnComplete = reinterpret_cast<PFNASURFACETRANSACTIONSETONCOMPLETE>(dlsym(handle,"ASurfaceTransaction_setOnComplete"));
         pfnASurfaceTransactionSetOnCommit = reinterpret_cast<PFNASURFACETRANSACTIONSETONCOMMIT>(dlsym(handle,"ASurfaceTransaction_setOnCommit"));
         pfnASurfaceTransactionSetEnableBackPressure = reinterpret_cast<PFNASURFACETRANSACTIONSETENABLEBACKPRESSURE>(dlsym(handle,"ASurfaceTransaction_setEnableBackPressure"));

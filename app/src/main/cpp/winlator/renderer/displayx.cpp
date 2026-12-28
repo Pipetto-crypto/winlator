@@ -472,51 +472,46 @@ void DisplayX::windowThreadLoop() {
             auto drawable = presentRequest->drawable;
             if (!drawable) 
                 continue;
-        
-            if (!window->enabled) {
-                xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), nullptr, presentRequest->sync_fence);
+                
+            if (presentRequest->swapchain)
+                xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control.get(), colorSpaceToADataSpace(presentRequest->swapchain->colorSpace));
+                
+            auto effect = xserver->effectComposer->apply(drawable, presentRequest->sync_fence);
+            if (effect.first) {
+                xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), effect.first->buffer, effect.second);
             }
             else {
-                if (presentRequest->swapchain)
-                    xserver->funcTable->pfnASurfaceTransactionSetBufferDataSpace(windowTransaction, window->control.get(), colorSpaceToADataSpace(presentRequest->swapchain->colorSpace));
+                xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->ahb, presentRequest->sync_fence);
+            }
                 
-                auto effect = xserver->effectComposer->apply(drawable, presentRequest->sync_fence);
-                if (effect.first) {
-                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), effect.first->buffer, effect.second);
+            xserver->funcTable->pfnASurfaceTransactionSetBufferTransparency(windowTransaction, window->control.get(), ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+                
+            if (drawable->isDisplayX) {
+                if (!presentRequest->swapchain)
+                    continue;
+                    
+                auto swapchain = presentRequest->swapchain;
+                if (presentRequest->presentId == UINT64_MAX && swapchain->presentMode != VK_PRESENT_MODE_FIFO_KHR)
+                    continue;
+                        
+                auto it = completeContext->requests.find(swapchain->id);
+                if (it != completeContext->requests.end()) {
+                    auto& param = *it->second;
+                        
+                    if (presentRequest->presentId > param.presentId)
+                        param.presentId = presentRequest->presentId;
+                        
+                    param.indexes.push_back(presentRequest->index);
                 }
                 else {
-                    xserver->funcTable->pfnASurfaceTransactionSetBuffer(windowTransaction, window->control.get(), drawable->ahb, presentRequest->sync_fence);
+                    auto param = std::make_unique<OnCompleteParams>();
+                    param->presentId = presentRequest->presentId;
+                    param->indexes.push_back(presentRequest->index);
+                    param->clientFd = swapchain->fd;
+                        
+                    completeContext->requests[swapchain->id] = std::move(param);
                 }
-                
-                xserver->funcTable->pfnASurfaceTransactionSetBufferTransparency(windowTransaction, window->control.get(), ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
-                
-                if (drawable->isDisplayX) {
-                    if (!presentRequest->swapchain)
-                        continue;
-                    
-                    auto swapchain = presentRequest->swapchain;
-                    if (presentRequest->presentId == UINT64_MAX && swapchain->presentMode != VK_PRESENT_MODE_FIFO_KHR)
-                        continue;
-                        
-                    auto it = completeContext->requests.find(swapchain->id);
-                    if (it != completeContext->requests.end()) {
-                        auto& param = *it->second;
-                        
-                        if (presentRequest->presentId > param.presentId) {
-                            param.presentId = presentRequest->presentId;
-                        }
-                        param.indexes.push_back(presentRequest->index);
-                    }
-                    else {
-                        auto param = std::make_unique<OnCompleteParams>();
-                        param->presentId = presentRequest->presentId;
-                        param->indexes.push_back(presentRequest->index);
-                        param->clientFd = swapchain->fd;
-                        
-                        completeContext->requests[swapchain->id] = std::move(param);
-                    }
-                }    
-            }
+            }    
         }
         
         if (hasRequests) {
@@ -807,7 +802,7 @@ void DisplayX::queueWindowEvent(std::function<void()> func) {
 void DisplayX::requestWindowUpdate(Window *window) {
     auto lock = xserver->windowLock.lock();
     
-    if (!window || window->isHidden()) 
+    if (!window || !window->control || !window->canPresent())
         return;
     
     auto drawable = window->hasExternalContents() ? window->externalContent : window->drawable.get();
@@ -1170,7 +1165,7 @@ void DisplayX::refreshScreen() {
         if (window == rootWindow)
             continue;
             
-        if (!window->control)
+        if (!window || !window->control || !window->canPresent())
             continue;
         
         auto drawable = window->externalContent ? window->externalContent : window->drawable.get();

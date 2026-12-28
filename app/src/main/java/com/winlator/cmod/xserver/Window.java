@@ -3,6 +3,8 @@ package com.winlator.cmod.xserver;
 import android.util.Log;
 import android.util.SparseArray;
 
+import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.xserver.events.Event;
 import com.winlator.cmod.xserver.events.PropertyNotify;
 
@@ -157,6 +159,7 @@ public class Window extends XResource {
 
     public String getName() {
         Property property = getProperty(Atom.getId("WM_NAME"));
+        if (property == null) property = getProperty(Atom.getId("_NET_WM_NAME"));
         return property != null ? property.toString() : "";
     }
 
@@ -183,6 +186,32 @@ public class Window extends XResource {
     public long getHandle() {
         Property property = getProperty(Atom.getId("_NET_WM_HWND"));
         return property != null ? property.getLong(0) : 0;
+    }
+    
+    public String[] getWMStateValues() {
+        ArrayList<String> values = new ArrayList<>();
+        Property property = getProperty(Atom.getId("_NET_WM_STATE"));
+        if (property == null) return values.toArray(new String[0]);
+        
+        ArrayList<Integer> atoms = property.getIntArray();
+        for (int atom : atoms) {
+            values.add(Atom.getName(atom));
+        }
+        
+        return values.toArray(new String[0]);
+    }
+    
+    public long[] getMotifWMHints() {
+        long[] hints = new long[5];
+        Property property = getProperty(Atom.getId("_MOTIF_WM_HINTS"));
+        if (property == null) return hints;
+        
+        for (int i = 0; i < 5; i++) {
+            int value = property.getInt(i);
+            hints[i] = (i == 3) ? value : Integer.toUnsignedLong(value);
+        }
+        
+        return hints;
     }
 
     public boolean isApplicationWindow() {
