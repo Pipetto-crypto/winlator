@@ -373,51 +373,6 @@ public class ShortcutSettingsDialog extends ContentDialog {
         final Spinner sStartupSelection = findViewById(R.id.SStartupSelection);
         sStartupSelection.setSelection(Integer.parseInt(shortcut.getExtra("startupSelection", String.valueOf(shortcut.container.getStartupSelection()))));
 
-        final Spinner sSharpnessEffect = findViewById(R.id.SSharpnessEffect);
-        final SeekBar sbSharpnessLevel = findViewById(R.id.SBSharpnessLevel);
-        final SeekBar sbSharpnessDenoise = findViewById(R.id.SBSharpnessDenoise);
-        final TextView tvSharpnessLevel = findViewById(R.id.TVSharpnessLevel);
-        final TextView tvSharpnessDenoise = findViewById(R.id.TVSharpnessDenoise);
-
-        AppUtils.setSpinnerSelectionFromValue(sSharpnessEffect, shortcut.getExtra("sharpnessEffect", "None"));
-
-        sbSharpnessLevel.setProgress(Integer.parseInt(shortcut.getExtra("sharpnessLevel", "100")));
-        tvSharpnessLevel.setText(shortcut.getExtra("sharpnessLevel", "100") + "%");
-        sbSharpnessLevel.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvSharpnessLevel.setText(progress + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-
-            }
-        });
-        sbSharpnessDenoise.setProgress(Integer.parseInt(shortcut.getExtra("sharpnessDenoise", "100")));
-        tvSharpnessDenoise.setText(shortcut.getExtra("sharpnessDenoise", "100") + "%");
-        sbSharpnessDenoise.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvSharpnessDenoise.setText(progress + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-
-            }
-        });
-
         final CPUListView cpuListView = findViewById(R.id.CPUListView);
         cpuListView.setCheckedCPUList(shortcut.getExtra("cpuList", shortcut.container.getCPUList(true)));
 
@@ -492,13 +447,6 @@ public class ShortcutSettingsDialog extends ContentDialog {
             byte startupSelection = (byte)sStartupSelection.getSelectedItemPosition();
             shortcut.putExtra("startupSelection", String.valueOf(startupSelection));
 
-            String sharpeningEffect = sSharpnessEffect.getSelectedItem().toString();
-            String sharpeningLevel = String.valueOf(sbSharpnessLevel.getProgress());
-            String sharpeningDenoise = String.valueOf(sbSharpnessDenoise.getProgress());
-            shortcut.putExtra("sharpnessEffect", sharpeningEffect);
-            shortcut.putExtra("sharpnessLevel", sharpeningLevel);
-            shortcut.putExtra("sharpnessDenoise", sharpeningDenoise);
-
             ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles(true);
             int controlsProfile = sControlsProfile.getSelectedItemPosition() > 0 ? profiles.get(sControlsProfile.getSelectedItemPosition() - 1).id : 0;
             shortcut.putExtra("controlsProfile", controlsProfile > 0 ? String.valueOf(controlsProfile) : null);
@@ -537,7 +485,6 @@ public class ShortcutSettingsDialog extends ContentDialog {
         return text.equalsIgnoreCase("DirectX") ||
                 text.equalsIgnoreCase("General") ||
                 text.equalsIgnoreCase("Codecs") ||
-                text.equalsIgnoreCase("vkBasalt") ||
                 text.equalsIgnoreCase("Builtin Decoder") ||
                 text.equalsIgnoreCase("Box64") ||
                 text.equalsIgnoreCase("Input Controls") ||
