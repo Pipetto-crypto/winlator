@@ -11,6 +11,7 @@
 #include "filmic_effect.hpp"
 #include "vivid_effect.hpp"
 #include "fsr1_effect.hpp"
+#include "sgsr1_effect.hpp"
 
 #define LOG_TAG "EffectComposer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
@@ -191,7 +192,7 @@ VkResult EffectComposer::createDevice() {
     VkDescriptorSetLayoutBinding bindings[] = {
         {
             .binding = 0,
-            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
             .descriptorCount = 1,
             .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
             .pImmutableSamplers = nullptr
@@ -213,16 +214,33 @@ VkResult EffectComposer::createDevice() {
         .pBindings = bindings
     }; 
     
-    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorLayouts[0]);
+    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorLayout);
     if (result != VK_SUCCESS) {
         printf("Failed to create descriptor set layout, result %d", result);
         return result;
     }
     
-    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    result = vkCreateDescriptorSetLayout(device, &descriptorSetCreateInfo, nullptr, &descriptorLayouts[1]);
+    VkSamplerCreateInfo samplerCreateInfo{};
+    samplerCreateInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerCreateInfo.pNext = nullptr;
+    samplerCreateInfo.flags = 0;
+    samplerCreateInfo.magFilter = VK_FILTER_LINEAR;
+    samplerCreateInfo.minFilter = VK_FILTER_LINEAR;
+    samplerCreateInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerCreateInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerCreateInfo.mipLodBias = 0;
+    samplerCreateInfo.anisotropyEnable = VK_FALSE;
+    samplerCreateInfo.compareEnable = VK_FALSE;
+    samplerCreateInfo.minLod = 0;
+    samplerCreateInfo.maxLod = 1;
+    samplerCreateInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+    samplerCreateInfo.unnormalizedCoordinates = VK_FALSE;
+    
+    result = vkCreateSampler(device, &samplerCreateInfo, nullptr, &sampler);
     if (result != VK_SUCCESS) {
-        printf("Failed to create descriptor set layout, result %d", result);
+        printf("Failed to create texture sampler, result %d", result);
         return result;
     }
     
@@ -418,13 +436,13 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     }
     
     for (size_t i = 0; i < texture->stagingSets.size(); i++) {
-        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
         descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
         descriptorSetAllocateInfo.descriptorSetCount = 1;
-        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayouts[0];
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayout;
 
         result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->stagingSets[i]);
         if (result != VK_SUCCESS) {
@@ -437,13 +455,13 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
     }
     
     for (size_t i = 0; i < texture->outputSets.size(); i++) {
-        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+        auto descriptorPool = poolsBuffer.findFreePool(device, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
 
         VkDescriptorSetAllocateInfo descriptorSetAllocateInfo{};
         descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         descriptorSetAllocateInfo.descriptorPool = descriptorPool->handle;
         descriptorSetAllocateInfo.descriptorSetCount = 1;
-        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayouts[0];
+        descriptorSetAllocateInfo.pSetLayouts = &descriptorLayout;
 
         result = vkAllocateDescriptorSets(device, &descriptorSetAllocateInfo, &texture->outputSets[i]);
         if (result != VK_SUCCESS) {
@@ -470,7 +488,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         auto descriptorSet = texture->stagingSets[index];
         
         VkDescriptorImageInfo srcImageInfo{};
-        srcImageInfo.sampler = nullptr;
+        srcImageInfo.sampler = sampler;
         srcImageInfo.imageView = src->imageView;
         srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
@@ -485,7 +503,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         descWrites[0].dstSet = descriptorSet;
         descWrites[0].dstBinding = 0;
         descWrites[0].descriptorCount = 1;
-        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         descWrites[0].pImageInfo = &srcImageInfo;
 
         descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -521,7 +539,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         auto descriptorSet = texture->outputSets[index];
         
         VkDescriptorImageInfo srcImageInfo{};
-        srcImageInfo.sampler = nullptr;
+        srcImageInfo.sampler = sampler;
         srcImageInfo.imageView = src->imageView;
         srcImageInfo.imageLayout = src == texture->base.get() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 
@@ -536,7 +554,7 @@ std::unique_ptr<ComposerTexture> EffectComposer::createComposerTexture(AHardware
         descWrites[0].dstSet = descriptorSet;
         descWrites[0].dstBinding = 0;
         descWrites[0].descriptorCount = 1;
-        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        descWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         descWrites[0].pImageInfo = &srcImageInfo;
 
         descWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -960,6 +978,15 @@ void EffectComposer::initializeFilters(std::vector<char *>& filters) {
             printf("Adding FSR upscaler to pipeline");
             fsr1Effect->setSharpness(atoi(filters[1]));
             this->effects.push_back(std::move(fsr1Effect));
+        }
+    }
+    else if (!strcmp(filters[0], "sgsr1")) {
+        auto sgsr1Effect = std::make_unique<SGSR1Effect>(this);
+        result = sgsr1Effect->create();
+        if (result == VK_SUCCESS) {
+            printf("Adding SGSR1 upscaler to pipeline");
+            sgsr1Effect->setSharpness(atoi(filters[1]));
+            this->effects.push_back(std::move(sgsr1Effect));
         }
     }
 }

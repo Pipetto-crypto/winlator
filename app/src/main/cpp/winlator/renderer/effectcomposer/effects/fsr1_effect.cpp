@@ -48,8 +48,8 @@ VkResult FSR1Effect::create() {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .setLayoutCount = static_cast<uint32_t>(effectComposer->descriptorLayouts.size()),
-        .pSetLayouts = effectComposer->descriptorLayouts.data(),
+        .setLayoutCount = 1,
+        .pSetLayouts = &effectComposer->descriptorLayout,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &pushConstants
     };

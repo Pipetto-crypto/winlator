@@ -47,7 +47,7 @@ VkResult FilmicEffect::create() {
         .pNext = nullptr,
         .flags = 0,
         .setLayoutCount = 1,
-        .pSetLayouts = &effectComposer->descriptorLayouts[0],
+        .pSetLayouts = &effectComposer->descriptorLayout,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &pushConstants
     };

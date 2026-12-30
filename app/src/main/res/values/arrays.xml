@@ -19,6 +19,7 @@
     <string-array name="screen_filters">
         <item>None</item>
         <item>FSR</item>
+        <item>SGSR1</item>
     </string-array>     
     <string-array name="screen_size_entries">
         <item>Custom</item>

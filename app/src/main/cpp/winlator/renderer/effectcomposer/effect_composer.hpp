@@ -47,7 +47,8 @@ class EffectComposer {
         
   public:      
         VkDevice device;
-        std::array<VkDescriptorSetLayout, 2> descriptorLayouts;
+        VkSampler sampler;
+        VkDescriptorSetLayout descriptorLayout;
         DescriptorPoolBuffer poolsBuffer;
         
         std::unique_ptr<VulkanTexture> createVulkanTexture(AHardwareBuffer *, int, int, int, VkImageUsageFlags);
